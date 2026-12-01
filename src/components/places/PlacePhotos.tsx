@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import Button from "../ui/Button";
+import { colors, typography } from "../ui/theme";
 import * as ImagePicker from "expo-image-picker";
 
 import { getSupabase } from "@/lib/supabase";
@@ -86,17 +88,12 @@ export default function PlacePhotos({ place, userId, onPhotoAdded }: Props) {
     <View style={styles.section}>
       <View style={styles.header}>
         <Text style={styles.heading}>Photos</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: uploading }}
+        <Button
+          title={uploading ? "Uploading…" : "Add photo"}
+          variant="secondary"
           disabled={uploading}
           onPress={() => void addPhoto()}
-          style={[styles.addButton, uploading && styles.addButtonBusy]}
-        >
-          <Text style={styles.addButtonText}>
-            {uploading ? "Uploading…" : "Add photo"}
-          </Text>
-        </Pressable>
+        />
       </View>
       {actionError && (
         <Text accessibilityRole="alert" style={styles.error}>
@@ -140,15 +137,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  heading: { fontSize: 16, fontWeight: "700", color: "#1D2E24" },
-  addButton: {
-    backgroundColor: "#174B35",
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-  },
-  addButtonBusy: { opacity: 0.6 },
-  addButtonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
-  message: { color: "#526259" },
-  error: { color: "#A12828" },
+  heading: typography.title,
+  message: typography.detail,
+  error: { ...typography.detail, color: colors.error },
 });

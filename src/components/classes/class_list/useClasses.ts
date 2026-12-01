@@ -14,8 +14,8 @@ export default function useClasses(userId: string) {
   const [classes, setClasses] = useState<Class[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const updating = useRef(false);
+  const [pendingIds, setPendingIds] = useState(new Set<string>());
+  const updating = useRef(new Set<string>());
 
   useEffect(() => {
     let active = true;
@@ -36,9 +36,9 @@ export default function useClasses(userId: string) {
   }, []);
 
   async function updateClass(item: Class, remove: boolean) {
-    if (updating.current || (!remove && item.saved)) return;
-    updating.current = true;
-    setPendingId(item.id);
+    if (updating.current.has(item.id) || (!remove && item.saved)) return;
+    updating.current.add(item.id);
+    setPendingIds(new Set(updating.current));
     setError(null);
     try {
       if (remove) await removeClass(getSupabase(), userId, item);
@@ -56,8 +56,8 @@ export default function useClasses(userId: string) {
         `Could not ${remove ? "remove" : "save"} the class. Please try again.`,
       );
     } finally {
-      updating.current = false;
-      setPendingId(null);
+      updating.current.delete(item.id);
+      setPendingIds(new Set(updating.current));
     }
   }
 
@@ -68,5 +68,5 @@ export default function useClasses(userId: string) {
     void refreshReminders();
   }
 
-  return { classes, loading, error, pendingId, updateClass, addManualClass };
+  return { classes, loading, error, pendingIds, updateClass, addManualClass };
 }

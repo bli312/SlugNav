@@ -2,15 +2,6 @@ import type Marker from "../leaflet/LeafletMarker.ts";
 import { createPopup } from "../leaflet/LeafletPopup.ts";
 import { METERS_PER_FOOT } from "../places/nearby.ts";
 import { placeTypes, type Place } from "../places/places.ts";
-import type { SearchCategory } from "./searchResults.ts";
-
-// Places whose type is turned on in the search filters.
-export function placesInCategories(
-  places: Array<Place>,
-  categories: Array<SearchCategory>,
-): Array<Place> {
-  return places.filter((place) => categories.includes(place.type));
-}
 
 export function placeToMarker(place: Place): Marker {
   return {

@@ -1,5 +1,7 @@
 import React from "react";
-import { Button, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import Button from "../../ui/Button";
+import { colors, typography } from "../../ui/theme";
 import ClassField from "./ClassField";
 import MeetingFields from "./MeetingFields";
 import { emptyMeeting } from "./manualClass";
@@ -64,7 +66,7 @@ export default function ManualClassFields({
           {draft.meetings.length > 1 && (
             <Button
               title="Remove meeting"
-              color="#174B35"
+              variant="quiet"
               disabled={disabled}
               onPress={() =>
                 onChange({
@@ -78,7 +80,7 @@ export default function ManualClassFields({
       ))}
       <Button
         title="Add another meeting"
-        color="#174B35"
+        variant="secondary"
         disabled={disabled}
         onPress={() =>
           onChange({ ...draft, meetings: [...draft.meetings, emptyMeeting()] })
@@ -89,11 +91,11 @@ export default function ManualClassFields({
 }
 
 const styles = StyleSheet.create({
-  heading: { color: "#1D2E24", fontSize: 17, fontWeight: "600", marginTop: 8 },
-  label: { color: "#1D2E24", fontSize: 15, fontWeight: "500" },
+  heading: { ...typography.title, marginTop: 8 },
+  label: typography.body,
   meeting: {
     borderBottomWidth: 1,
-    borderBottomColor: "#D7DFD8",
+    borderBottomColor: colors.border,
     paddingBottom: 20,
     gap: 12,
   },

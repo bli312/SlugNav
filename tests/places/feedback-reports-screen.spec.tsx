@@ -114,7 +114,7 @@ test("renders user comments, votes & likes, and reports across tabs with deletio
 
   // 2. Switch to Votes & Likes Tab
   await user.press(screen.getByRole("tab", { name: "Votes & Likes (2)" }));
-  expect(screen.getByText("❤️ Liked this location")).toBeOnTheScreen();
+  expect(screen.getByText("Liked this location")).toBeOnTheScreen();
   expect(screen.getByText(/cleanliness:/)).toBeOnTheScreen();
 
   // Unlike
@@ -129,7 +129,7 @@ test("renders user comments, votes & likes, and reports across tabs with deletio
     "like",
   );
   expect(
-    screen.queryByText("❤️ Liked this location"),
+    screen.queryByText("Liked this location"),
   ).not.toBeOnTheScreen();
 
   // Remove vote

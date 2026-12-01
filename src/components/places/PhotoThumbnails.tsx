@@ -1,12 +1,7 @@
 import React from "react";
-import {
-  Image,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Button from "../ui/Button";
+import { colors } from "../ui/theme";
 
 import type { PlacePhoto } from "./photos";
 
@@ -43,14 +38,13 @@ export default function PhotoThumbnails({
             />
           </Pressable>
           {photo.userId === userId && (
-            <Pressable
-              accessibilityRole="button"
+            <Button
+              title="Delete"
+              variant="danger"
               accessibilityLabel="Delete your photo"
               onPress={() => onDelete(photo)}
               style={styles.deleteButton}
-            >
-              <Text style={styles.deleteText}>Delete</Text>
-            </Pressable>
+            />
           )}
         </View>
       ))}
@@ -65,8 +59,7 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: 6,
-    backgroundColor: "#E4E9E5",
+    backgroundColor: colors.border,
   },
   deleteButton: { alignSelf: "flex-start" },
-  deleteText: { color: "#A12828", fontSize: 13 },
 });

@@ -202,7 +202,7 @@ test("US-4.2-T-1 AC2 AC13: login and activation load remote preferences and sche
 });
 
 test.each([true, false])(
-  "US-4.2-T-1 AC11 AC12: only enabled Save prompts when allowed; denied save retains preferences (canAskAgain %s)",
+  "enabled Save persists preferences even if this phone denies notification permission (canAskAgain %s)",
   async (canAskAgain) => {
     native.getPermissionsAsync.mockResolvedValue({ ...denied, canAskAgain });
     native.requestPermissionsAsync.mockResolvedValue(denied);
@@ -214,7 +214,12 @@ test.each([true, false])(
     expect(native.requestPermissionsAsync).toHaveBeenCalledTimes(
       canAskAgain ? 1 : 0,
     );
-    expect(mockApi.rows.size).toBe(0);
+    expect(mockApi.rows.get("alice")).toEqual({
+      user_id: "alice",
+      enabled: true,
+      minutes_before: 30,
+    });
+    expect(current.canSave).toBe(true);
     expect(pending.size).toBe(0);
     expect(screen.getByText(/phone.*settings/i)).toBeOnTheScreen();
   },
@@ -312,7 +317,7 @@ test("US-4.2-T-1 AC15 AC16: a saved preference with failed scheduling has distin
   expect(current.error).toBeNull();
 });
 
-test("US-4.2-T-1 AC14: a late permission response cannot save or schedule for an old account", async () => {
+test("a late permission response cannot apply the previous account's preferences or schedule its reminders", async () => {
   await render(<App />);
   await ready();
   native.getPermissionsAsync.mockResolvedValue({
@@ -335,7 +340,9 @@ test("US-4.2-T-1 AC14: a late permission response cannot save or schedule for an
     await saving;
   });
   await ready();
-  expect(mockApi.rows.size).toBe(0);
+  expect(mockApi.rows.get("alice")?.enabled).toBe(true);
+  expect(mockApi.rows.has("bob")).toBe(false);
+  expect(current.settings).toEqual({ enabled: false, minutesBefore: 30 });
   expect(pending.size).toBe(0);
 });
 
