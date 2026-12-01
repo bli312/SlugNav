@@ -53,6 +53,16 @@ export default class LeafletMap {
                   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
               }
             ).addTo(window.map);
+            const reportedPinIcon = L.icon({
+              iconUrl:
+                "data:image/svg+xml;utf8," +
+                encodeURIComponent(
+                  '<svg xmlns="http://www.w3.org/2000/svg" width="25" height="41" viewBox="0 0 25 41"><path fill="#C62828" stroke="#7F1D1D" stroke-width="1.5" d="M12.5 1C6.15 1 1 6.15 1 12.5c0 8.9 11.5 27.5 11.5 27.5S24 21.4 24 12.5C24 6.15 18.85 1 12.5 1z"/><circle cx="12.5" cy="12.5" r="4.5" fill="#FFFFFF"/></svg>',
+                ),
+              iconSize: [25, 41],
+              iconAnchor: [12, 41],
+              popupAnchor: [1, -34],
+            });
             const markers = ${markersJSON}
             ${markerScripts}
             // fit bounds to do accurate zoom on average of markers
@@ -96,7 +106,9 @@ export default class LeafletMap {
   private displayMarkers(): string {
     return this.markers
       .map((marker) => {
-        let script = `L.marker([${marker.latitude}, ${marker.longitude}]).addTo(window.map)`;
+        const options =
+          marker.variant === "reported" ? ", { icon: reportedPinIcon }" : "";
+        let script = `L.marker([${marker.latitude}, ${marker.longitude}]${options}).addTo(window.map)`;
         if (marker.popup) {
           script += `.bindPopup(${loadPopup(marker.popup)})`;
           if (marker.openPopup) script += ".openPopup()";

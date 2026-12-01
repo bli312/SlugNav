@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -13,12 +14,21 @@ import EmptyState from "../ui/EmptyState";
 import { colors, surfaces, typography } from "../ui/theme";
 import { getSupabase } from "@/lib/supabase";
 import { useOptionalAuth } from "@/providers/auth-provider";
+import { formatThreadSender } from "../places/moderation";
+import DisplayNameEditor from "./DisplayNameEditor";
 import {
   formatPoints,
+  formatSignedPoints,
   getLeaderboard,
+  getMyPointAppeals,
+  getUserPointsHistory,
   getUserRank,
-  updateDisplayName,
+  replyToPointAppeal,
+  submitPointAppeal,
   type LeaderboardEntry,
+  type PointAppeal,
+  type PointsHistoryEntry,
+  type ThreadMessage,
   type UserRankSummary,
 } from "./leaderboard";
 
@@ -28,31 +38,43 @@ export default function LeaderboardScreen() {
 
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [userRank, setUserRank] = useState<UserRankSummary | null>(null);
+  const [pointsHistory, setPointsHistory] = useState<PointsHistoryEntry[]>([]);
+  const [appeals, setAppeals] = useState<PointAppeal[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
+  const [appealingEntryId, setAppealingEntryId] = useState<number | null>(null);
+  const [appealText, setAppealText] = useState("");
+  const [submittingAppeal, setSubmittingAppeal] = useState(false);
+  const [appealError, setAppealError] = useState<string | null>(null);
+  const [appealReplyInputs, setAppealReplyInputs] = useState<
+    Record<number, string>
+  >({});
+  const [sendingAppealReplyId, setSendingAppealReplyId] = useState<
+    number | null
+  >(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Display name editing state
-  const [isEditingName, setIsEditingName] = useState(false);
-  const [nameInput, setNameInput] = useState("");
-  const [savingName, setSavingName] = useState(false);
-  const [nameError, setNameError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const client = getSupabase();
-      const [boardData, rankData] = await Promise.all([
+      const [boardData, rankData, historyData, appealsData] = await Promise.all([
         getLeaderboard(client),
         currentUserId
           ? getUserRank(client, currentUserId)
           : Promise.resolve(null),
+        currentUserId
+          ? getUserPointsHistory(client, currentUserId, 20).catch(() => [])
+          : Promise.resolve([]),
+        currentUserId && typeof getMyPointAppeals === "function"
+          ? getMyPointAppeals(client).catch(() => [])
+          : Promise.resolve([]),
       ]);
       setLeaderboard(boardData);
       setUserRank(rankData);
-      if (rankData) {
-        setNameInput(rankData.displayName);
-      }
+      setPointsHistory(historyData);
+      setAppeals(appealsData);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not load leaderboard.",
@@ -62,33 +84,90 @@ export default function LeaderboardScreen() {
     }
   }, [currentUserId]);
 
+  async function handleSubmitAppeal(pointEntryId: number) {
+    if (submittingAppeal) return;
+    setAppealError(null);
+    setSubmittingAppeal(true);
+    try {
+      const client = getSupabase();
+      await submitPointAppeal(client, pointEntryId, appealText);
+      const updatedAppeals =
+        typeof getMyPointAppeals === "function"
+          ? await getMyPointAppeals(client)
+          : [];
+      setAppeals(updatedAppeals);
+      setAppealingEntryId(null);
+      setAppealText("");
+    } catch (err) {
+      setAppealError(
+        err instanceof Error ? err.message : "Could not submit appeal.",
+      );
+    } finally {
+      setSubmittingAppeal(false);
+    }
+  }
+
+  async function handleSendAppealReply(appealId: number) {
+    const text = appealReplyInputs[appealId] ?? "";
+    if (!text.trim() || sendingAppealReplyId === appealId) return;
+    setAppealError(null);
+    setSendingAppealReplyId(appealId);
+    try {
+      const client = getSupabase();
+      await replyToPointAppeal(client, appealId, text);
+      const updatedAppeals =
+        typeof getMyPointAppeals === "function"
+          ? await getMyPointAppeals(client)
+          : [];
+      setAppeals(updatedAppeals);
+      setAppealReplyInputs((prev) => ({ ...prev, [appealId]: "" }));
+    } catch (err) {
+      setAppealError(
+        err instanceof Error ? err.message : "Could not send reply.",
+      );
+    } finally {
+      setSendingAppealReplyId(null);
+    }
+  }
+
+  function renderAppealMessages(appeal: PointAppeal): ThreadMessage[] {
+    if (appeal.messages && appeal.messages.length > 0) {
+      return appeal.messages;
+    }
+    const items: ThreadMessage[] = [
+      {
+        id: 0,
+        senderRole: "user",
+        senderLabel: "Your appeal",
+        body: appeal.reason,
+        createdAt: appeal.createdAt,
+      },
+    ];
+    if (appeal.reviewerReply) {
+      items.push({
+        id: -1,
+        senderRole: "reviewer",
+        senderLabel: "Reviewer reply",
+        body: appeal.reviewerReply,
+        createdAt: appeal.reviewedAt ?? appeal.createdAt,
+      });
+    }
+    return items;
+  }
+
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
-  async function handleSaveDisplayName() {
-    if (!currentUserId) return;
-    setNameError(null);
-    setSavingName(true);
-    try {
-      const client = getSupabase();
-      const updated = await updateDisplayName(client, currentUserId, nameInput);
-      setUserRank((prev) => (prev ? { ...prev, displayName: updated } : null));
-      setLeaderboard((prev) =>
-        prev.map((entry) =>
-          entry.userId === currentUserId
-            ? { ...entry, displayName: updated }
-            : entry,
-        ),
-      );
-      setIsEditingName(false);
-    } catch (err) {
-      setNameError(
-        err instanceof Error ? err.message : "Failed to update display name.",
-      );
-    } finally {
-      setSavingName(false);
-    }
+  function handleNameUpdated(updated: string) {
+    setUserRank((prev) => (prev ? { ...prev, displayName: updated } : null));
+    setLeaderboard((prev) =>
+      prev.map((entry) =>
+        entry.userId === currentUserId
+          ? { ...entry, displayName: updated }
+          : entry,
+      ),
+    );
   }
 
   const renderRankBadge = (rank: number) => {
@@ -147,50 +226,192 @@ export default function LeaderboardScreen() {
               : "contributions"}
           </Text>
 
-          {/* Edit Display Name Toggle / Form */}
-          {isEditingName ? (
-            <View style={styles.editNameSection}>
-              <TextInput
-                accessibilityLabel="Enter display name"
-                maxLength={32}
-                onChangeText={setNameInput}
-                placeholder="Choose a display name"
-                style={surfaces.input}
-                placeholderTextColor={colors.muted}
-                value={nameInput}
-              />
-              {nameError && (
-                <Text accessibilityRole="alert" style={styles.nameErrorText}>
-                  {nameError}
-                </Text>
+          <DisplayNameEditor
+            userId={currentUserId}
+            displayName={userRank.displayName}
+            onUpdated={handleNameUpdated}
+          />
+          <Button
+            title={showHistory ? "Hide points history" : "Points history"}
+            variant="quiet"
+            accessibilityLabel={
+              showHistory ? "Hide points history" : "View points history"
+            }
+            onPress={() => setShowHistory((prev) => !prev)}
+          />
+          {showHistory && (
+            <View style={styles.historySection}>
+              <Text style={styles.historyHeader}>Recent Points Activity</Text>
+              {pointsHistory.length === 0 ? (
+                <Text style={typography.detail}>No points activity yet.</Text>
+              ) : (
+                <ScrollView
+                  nestedScrollEnabled
+                  style={styles.historyScroll}
+                  contentContainerStyle={styles.historyScrollContent}
+                >
+                  {pointsHistory.map((item) => {
+                    const appeal = appeals.find(
+                      (a) => a.pointEntryId === item.id,
+                    );
+                    const isPenalty = item.points < 0;
+                    const appealStatusLabel =
+                      appeal?.status === "approved"
+                        ? "Appeal Approved"
+                        : appeal?.status === "rejected"
+                          ? "Appeal Rejected"
+                          : appeal
+                            ? "Appeal Under Review"
+                            : null;
+                    return (
+                      <View key={item.id} style={styles.historyRow}>
+                        <Text
+                          style={[
+                            styles.historyPoints,
+                            item.points < 0
+                              ? styles.historyNegative
+                              : item.points === 0
+                                ? styles.historyZero
+                                : styles.historyPositive,
+                          ]}
+                        >
+                          {formatSignedPoints(item.points)}
+                        </Text>
+                        <View style={styles.historyDetails}>
+                          <Text style={typography.detail}>
+                            {item.description}
+                          </Text>
+                          {Boolean(item.createdAt) && (
+                            <Text style={styles.historyDate}>
+                              {new Date(item.createdAt).toLocaleDateString()}
+                            </Text>
+                          )}
+                          {appeal && (
+                            <View style={styles.appealStatusBox}>
+                              <Text style={styles.appealStatusText}>
+                                {appealStatusLabel}
+                                {appeal.closedAt ? " (Closed)" : ""}
+                              </Text>
+                              {renderAppealMessages(appeal).map((msg) => (
+                                <Text
+                                  key={msg.id}
+                                  style={
+                                    msg.senderRole === "user"
+                                      ? typography.detail
+                                      : styles.appealReplyText
+                                  }
+                                >
+                                  {msg.senderRole === "user"
+                                    ? `Your appeal: ${msg.body}`
+                                    : msg.senderLabel === "Reviewer reply"
+                                      ? `Reviewer reply: ${msg.body}`
+                                      : `${formatThreadSender(msg.senderLabel, msg.senderRole)}: ${msg.body}`}
+                                </Text>
+                              ))}
+                              {appeal.closedAt ? (
+                                <Text style={styles.historyDate}>
+                                  This appeal has been closed.
+                                </Text>
+                              ) : (
+                                <View style={styles.appealForm}>
+                                  <TextInput
+                                    accessibilityLabel={`Reply to appeal ${appeal.id}`}
+                                    placeholder="Reply to reviewer..."
+                                    placeholderTextColor={colors.muted}
+                                    value={appealReplyInputs[appeal.id] ?? ""}
+                                    onChangeText={(val) =>
+                                      setAppealReplyInputs((prev) => ({
+                                        ...prev,
+                                        [appeal.id]: val,
+                                      }))
+                                    }
+                                    style={surfaces.input}
+                                  />
+                                  <Button
+                                    title={
+                                      sendingAppealReplyId === appeal.id
+                                        ? "Sending…"
+                                        : "Send reply"
+                                    }
+                                    accessibilityLabel={`Send reply to appeal ${appeal.id}`}
+                                    disabled={
+                                      !(appealReplyInputs[appeal.id] ?? "").trim() ||
+                                      sendingAppealReplyId === appeal.id
+                                    }
+                                    onPress={() =>
+                                      void handleSendAppealReply(appeal.id)
+                                    }
+                                  />
+                                </View>
+                              )}
+                            </View>
+                          )}
+                          {isPenalty && !appeal && (
+                            appealingEntryId === item.id ? (
+                              <View style={styles.appealForm}>
+                                <TextInput
+                                  accessibilityLabel={`Appeal reason for ${item.id}`}
+                                  placeholder="Explain why this place or post is real..."
+                                  placeholderTextColor={colors.muted}
+                                  value={appealText}
+                                  onChangeText={setAppealText}
+                                  multiline
+                                  style={surfaces.input}
+                                />
+                                {appealError && (
+                                  <Text
+                                    accessibilityRole="alert"
+                                    style={styles.errorText}
+                                  >
+                                    {appealError}
+                                  </Text>
+                                )}
+                                <View style={styles.appealActions}>
+                                  <Button
+                                    title={
+                                      submittingAppeal
+                                        ? "Submitting…"
+                                        : "Submit appeal"
+                                    }
+                                    accessibilityLabel={`Submit appeal for ${item.id}`}
+                                    disabled={
+                                      !appealText.trim() || submittingAppeal
+                                    }
+                                    onPress={() =>
+                                      void handleSubmitAppeal(item.id)
+                                    }
+                                  />
+                                  <Button
+                                    title="Cancel"
+                                    variant="secondary"
+                                    onPress={() => {
+                                      setAppealingEntryId(null);
+                                      setAppealText("");
+                                      setAppealError(null);
+                                    }}
+                                  />
+                                </View>
+                              </View>
+                            ) : (
+                              <Button
+                                title="Appeal"
+                                variant="quiet"
+                                accessibilityLabel={`Appeal penalty ${item.id}`}
+                                onPress={() => {
+                                  setAppealingEntryId(item.id);
+                                  setAppealText("");
+                                  setAppealError(null);
+                                }}
+                              />
+                            )
+                          )}
+                        </View>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
               )}
-              <View style={styles.editButtonsRow}>
-                <Button
-                  title={savingName ? "Saving…" : "Save name"}
-                  accessibilityLabel="Save display name"
-                  disabled={savingName}
-                  onPress={() => void handleSaveDisplayName()}
-                />
-                <Button
-                  title="Cancel"
-                  variant="secondary"
-                  accessibilityLabel="Cancel editing display name"
-                  disabled={savingName}
-                  onPress={() => {
-                    setNameInput(userRank.displayName);
-                    setIsEditingName(false);
-                    setNameError(null);
-                  }}
-                />
-              </View>
             </View>
-          ) : (
-            <Button
-              title="Edit display name"
-              variant="secondary"
-              accessibilityLabel="Change your display name"
-              onPress={() => setIsEditingName(true)}
-            />
           )}
         </View>
       )}
@@ -381,5 +602,74 @@ const styles = StyleSheet.create({
     ...typography.detail,
     color: colors.error,
     textAlign: "center",
+  },
+  historySection: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: 8,
+    gap: 6,
+  },
+  historyScroll: {
+    maxHeight: 240,
+  },
+  historyScrollContent: {
+    gap: 8,
+    paddingBottom: 4,
+  },
+  historyHeader: {
+    ...typography.detail,
+    fontWeight: "700",
+    color: colors.text,
+  },
+  historyRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  historyPoints: {
+    ...typography.detail,
+    fontWeight: "700",
+    minWidth: 60,
+  },
+  historyPositive: {
+    color: colors.primary,
+  },
+  historyZero: {
+    color: colors.muted,
+  },
+  historyNegative: {
+    color: colors.error,
+  },
+  historyDetails: {
+    flex: 1,
+    gap: 4,
+  },
+  historyDate: {
+    ...typography.detail,
+    fontSize: 12,
+  },
+  appealStatusBox: {
+    backgroundColor: colors.background,
+    borderRadius: 6,
+    padding: 8,
+    gap: 2,
+  },
+  appealStatusText: {
+    ...typography.detail,
+    fontWeight: "700",
+    color: colors.primary,
+  },
+  appealReplyText: {
+    ...typography.detail,
+    color: colors.text,
+    fontWeight: "600",
+  },
+  appealForm: {
+    gap: 6,
+    marginTop: 4,
+  },
+  appealActions: {
+    flexDirection: "row",
+    gap: 8,
   },
 });
