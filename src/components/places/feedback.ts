@@ -110,6 +110,10 @@ export interface PlaceComment {
   userId: string;
   content: string;
   createdAt: string;
+  // null for a normal comment, or the id of the comment this one replies to
+  parentId: number | null;
+  // only filled in for normal comments (you can't reply to a reply)
+  replies: PlaceComment[];
 }
 
 export interface PlaceFeedback {
@@ -130,7 +134,7 @@ export async function getPlaceFeedback(
       .eq("place_id", placeId),
     client
       .from("place_comments")
-      .select("id, place_id, user_id, content, created_at")
+      .select("id, place_id, user_id, content, created_at, parent_id")
       .eq("place_id", placeId)
       .order("created_at", { ascending: false }),
     userId
@@ -161,13 +165,36 @@ export async function getPlaceFeedback(
     }
   }
 
-  const comments: PlaceComment[] = (commentsRes.data ?? []).map((row) => ({
+  const allComments: PlaceComment[] = (commentsRes.data ?? []).map((row) => ({
     id: row.id,
     placeId: row.place_id,
     userId: row.user_id,
     content: row.content,
     createdAt: row.created_at,
+    parentId: row.parent_id ?? null,
+    replies: [],
   }));
+
+  // Normal comments stay at newest first.
+  const comments: PlaceComment[] = [];
+  for (const comment  of allComments) {
+    if (comment.parentId === null) {
+      comments.push(comment);
+    }
+  }
+
+  // Put each reply under its comment. The list is newest first, so going
+  // backwards puts replies oldest first, like a conversation.
+  for (let i = allComments.length - 1; i >= 0; i--) {
+    const reply = allComments[i];
+    if (reply.parentId === null) {
+      continue;
+    }
+    const parent = comments.find((comment) => comment.id === reply.parentId);
+    if (parent) {
+      parent.replies.push(reply);
+    }
+  }
 
   return {
     votes,
@@ -194,10 +221,12 @@ export async function castVote(
   if (error) throw new Error(error.message || "Could not submit vote.");
 }
 
+// Pass parentId to post a reply to a comment instead of a normal comment.
 export async function postComment(
   client: SupabaseClient,
   placeId: number,
   content: string,
+  parentId?: number,
 ): Promise<PlaceComment> {
   const text = content.trim();
   if (!text) throw new Error("Comment cannot be empty.");
@@ -208,17 +237,23 @@ export async function postComment(
     .insert({
       place_id: placeId,
       content: text,
+      parent_id: parentId ?? null,
     })
-    .select("id, place_id, user_id, content, created_at")
+    .select("id, place_id, user_id, content, created_at, parent_id")
     .single();
 
-  if (error) throw new Error("Could not post comment.");
+  if (error){
+    if (parentId) throw new Error("Could not post reply.");
+    throw new Error("Could not post comment.");
+  }
   return {
     id: data.id,
     placeId: data.place_id,
     userId: data.user_id,
     content: data.content,
     createdAt: data.created_at,
+    parentId: data.parent_id ?? null,
+    replies: [],
   };
 }
 
@@ -286,6 +321,8 @@ export interface UserCommentSubmission {
   placeType: string;
   content: string;
   createdAt: string;
+  // set when this comment is a reply to another comment
+  parentId: number | null;
 }
 
 export interface UserReportSubmission {
@@ -316,7 +353,7 @@ export async function getUserSubmissions(
       .order("updated_at", { ascending: false }),
     client
       .from("place_comments")
-      .select("id, place_id, content, created_at, places(id, name, type)")
+      .select("id, place_id, content, created_at, parent_id, places(id, name, type)")
       .eq("user_id", userId)
       .order("created_at", { ascending: false }),
     client
@@ -360,6 +397,7 @@ export async function getUserSubmissions(
       placeType: place?.type ?? "other",
       content: row.content,
       createdAt: row.created_at,
+      parentId: row.parent_id ?? null,
     };
   });
 
