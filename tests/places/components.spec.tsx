@@ -12,6 +12,7 @@ import PlaceMap from "../../src/components/places/PlaceMap";
 import * as api from "../../src/components/places/places";
 
 const mockInject = jest.fn();
+const onPlaceAdded = jest.fn();
 jest.mock("react-native-webview", () => {
   const { forwardRef, useImperativeHandle } =
     jest.requireActual<typeof import("react")>("react");
@@ -55,16 +56,18 @@ beforeEach(() => {
   create.mockResolvedValue(place);
 });
 
-test("map selections can move, saving uses the latest pin, and the saved pin is shown", async () => {
+test("map selections can move and saving passes the new place to the shared selection flow", async () => {
   const user = userEvent.setup();
-  await render(<PlaceMap markers={[]} />);
+  await render(<PlaceMap markers={[]} onPlaceAdded={onPlaceAdded} />);
   await user.press(screen.getByRole("button", { name: "Add place" }));
   expect(mockInject).toHaveBeenLastCalledWith(
     "window.setPlacePicking?.(true); true;",
   );
   await fireEvent(screen.getByTestId("map"), "loadEnd");
 
-  expect(screen.getByText("Creation is for all UCSC users.")).toBeOnTheScreen();
+  expect(
+    screen.getByText("Places you add are visible to all UCSC users."),
+  ).toBeOnTheScreen();
 
   expect(screen.getByLabelText("Place name")).toHaveDisplayValue("");
   expect(screen.getByRole("radio", { name: "Classroom" })).not.toBeChecked();
@@ -84,26 +87,13 @@ test("map selections can move, saving uses the latest pin, and the saved pin is 
       longitude: -122,
     },
   );
-  expect(await screen.findByText("Place added.")).toBeOnTheScreen();
-  await user.press(screen.getByRole("button", { name: "Feedback & Votes" }));
-  expect(
-    screen.getByRole("button", { name: "Close feedback modal" }),
-  ).toBeOnTheScreen();
-  await user.press(
-    screen.getByRole("button", { name: "Close feedback modal" }),
-  );
-  expect(
-    screen.queryByRole("button", { name: "Close feedback modal" }),
-  ).not.toBeOnTheScreen();
-  expect(screen.getByTestId("map").props.source.html).toContain(
-    "L.marker([37, -122])",
-  );
-  expect(screen.getByTestId("map").props.source.html).toContain(place.name);
+  expect(onPlaceAdded).toHaveBeenCalledWith(place);
+  expect(screen.getByRole("button", { name: "Add place" })).toBeOnTheScreen();
 });
 
 test("cancel clears the draft and turns off pin selection without saving", async () => {
   const user = userEvent.setup();
-  await render(<PlaceMap markers={[]} />);
+  await render(<PlaceMap markers={[]} onPlaceAdded={onPlaceAdded} />);
   await user.press(screen.getByRole("button", { name: "Add place" }));
   await tapMap();
   await user.type(screen.getByLabelText("Place name"), "Cancelled");
@@ -128,7 +118,7 @@ test("a pending save prevents repeat submissions; failure keeps the form for ret
       }),
   );
   const user = userEvent.setup();
-  await render(<PlaceMap markers={[]} />);
+  await render(<PlaceMap markers={[]} onPlaceAdded={onPlaceAdded} />);
   await user.press(screen.getByRole("button", { name: "Add place" }));
   await tapMap();
   await user.type(screen.getByLabelText("Place name"), place.name);

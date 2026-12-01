@@ -78,8 +78,8 @@ test("US-3.2-T-1 renders student standing banner and highlights logged-in studen
 
   // Current student info in banner and leaderboard list
   expect(screen.getAllByText("Sammy Slug").length).toBe(2);
-  expect(screen.getAllByText("150 pts").length).toBe(2);
-  expect(screen.getByText("6")).toBeOnTheScreen();
+  expect(screen.getByText("150 pts")).toBeOnTheScreen();
+  expect(screen.getByText("150 pts · 6 contributions")).toBeOnTheScreen();
   expect(screen.getAllByText("🥇 #1").length).toBe(2);
 
   // Leaderboard entries rendered
@@ -120,7 +120,7 @@ test("US-3.2-T-1 allows editing display name and updating on screen", async () =
   await render(<LeaderboardScreen />);
 
   await waitFor(() => {
-    expect(screen.getByText("✏️ Edit Display Name")).toBeOnTheScreen();
+    expect(screen.getByText("Edit display name")).toBeOnTheScreen();
   });
 
   // Click edit display name
@@ -159,7 +159,7 @@ test("US-3.2-T-1 handles cancel and error when editing display name", async () =
   await render(<LeaderboardScreen />);
 
   await waitFor(() => {
-    expect(screen.getByText("✏️ Edit Display Name")).toBeOnTheScreen();
+    expect(screen.getByText("Edit display name")).toBeOnTheScreen();
   });
 
   await user.press(
@@ -201,7 +201,7 @@ test("US-3.2-T-1 displays empty state when there are no contributors yet", async
   });
 
   expect(screen.getByText("Unranked")).toBeOnTheScreen();
-  expect(screen.getByText("0 pts")).toBeOnTheScreen();
+  expect(screen.getByText("0 pts · 0 contributions")).toBeOnTheScreen();
 });
 
 test("US-3.2-T-1 displays error and allows retrying fetch", async () => {

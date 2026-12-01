@@ -14,6 +14,7 @@ import useClasses from "./useClasses";
 import type { ClassView } from "./types.ts";
 import Searchbar from "../../search/Searchbar";
 import { matchesClass } from "./classData";
+import { colors, typography } from "../../ui/theme";
 
 export default function ClassListScreen() {
   const { session } = useAuth();
@@ -23,7 +24,7 @@ export default function ClassListScreen() {
 }
 
 function ClassesForUser({ userId }: { userId: string }) {
-  const { classes, loading, error, pendingId, updateClass, addManualClass } =
+  const { classes, loading, error, pendingIds, updateClass, addManualClass } =
     useClasses(userId);
   const [view, setView] = useState<ClassView>("schedule");
   const [showManual, setShowManual] = useState(false);
@@ -44,7 +45,7 @@ function ClassesForUser({ userId }: { userId: string }) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator
-          color="#174B35"
+          color={colors.primary}
           accessibilityLabel="Loading classes"
         />
       </View>
@@ -66,7 +67,6 @@ function ClassesForUser({ userId }: { userId: string }) {
             view={view}
             onViewChange={setView}
             error={error}
-            busy={pendingId !== null}
             onAddManual={() => setShowManual(true)}
           />
           <Searchbar
@@ -91,7 +91,7 @@ function ClassesForUser({ userId }: { userId: string }) {
         <ClassCard
           item={item}
           view={view}
-          pendingId={pendingId}
+          pending={pendingIds.has(item.id)}
           onPress={() => void updateClass(item, view === "schedule")}
         />
       )}
@@ -101,13 +101,13 @@ function ClassesForUser({ userId }: { userId: string }) {
 
 const styles = StyleSheet.create({
   header: { gap: 8 },
-  screen: { flex: 1, backgroundColor: "#F6F8F5" },
+  screen: { flex: 1, backgroundColor: colors.background },
   centered: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     padding: 16,
-    backgroundColor: "#F6F8F5",
+    backgroundColor: colors.background,
   },
   list: {
     padding: 16,
@@ -117,10 +117,8 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
   empty: {
+    ...typography.detail,
     paddingVertical: 20,
-    fontSize: 15,
-    color: "#526259",
     textAlign: "center",
-    lineHeight: 22,
   },
 });

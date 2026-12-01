@@ -1,7 +1,7 @@
 import { loadPopup } from "./LeafletPopup";
 import type Marker from "./LeafletMarker";
 import { placePickerScript } from "./placePicker.ts";
-import { pinLayerScript } from "./pinLayer.ts";
+import { userLocationLayerScript } from "./userLocationLayer.ts";
 import { routeLayerScript } from "./routeLayer.ts";
 
 export default class LeafletMap {
@@ -64,7 +64,7 @@ export default class LeafletMap {
               });
             }
             ${placePickerScript}
-            ${pinLayerScript}
+            ${userLocationLayerScript}
             ${routeLayerScript}
           </script>
         </body>

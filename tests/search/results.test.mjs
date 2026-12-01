@@ -56,7 +56,7 @@ test("class search matches real codes, titles, instructors and locations without
   );
 });
 
-test("blank queries return nothing; text and multiple category filters work together", () => {
+test("blank queries browse all matching categories; text narrows the results", () => {
   for (const query of ["", "  "]) {
     assert.deepEqual(
       searchResults(classes, places, query, [
@@ -64,8 +64,12 @@ test("blank queries return nothing; text and multiple category filters work toge
         "classroom",
         "bathroom",
         "water_fountain",
-      ]),
-      [],
+      ]).map((item) => item.key),
+      ["class:1", "class:2", "place:1", "place:2", "place:3"],
+    );
+    assert.deepEqual(
+      searchResults(classes, places, query, ["bathroom"]).map((item) => item.key),
+      ["place:2"],
     );
   }
   assert.deepEqual(

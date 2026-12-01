@@ -79,9 +79,13 @@ test("home search uses database results, filters categories and opens the select
   await user.type(screen.getByLabelText("Search classes and places"), "Sample");
   await screen.findByText("Sample Room");
   expect(screen.getByText("Sample Fountain")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Filters" }));
   await user.press(screen.getByRole("checkbox", { name: "Classrooms" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
   expect(screen.queryByText("Sample Room")).not.toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Filters (3/4)" }));
   await user.press(screen.getByRole("checkbox", { name: "Classrooms" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
   await user.clear(screen.getByLabelText("Search classes and places"));
   await user.type(
     screen.getByLabelText("Search classes and places"),
@@ -115,11 +119,31 @@ test("home search uses database results, filters categories and opens the select
   expect(html).toContain("Sample Room");
   expect(html).toContain(".openPopup()");
   await user.clear(screen.getByLabelText("Search classes and places"));
-  expect(screen.queryByText("Sample Room")).not.toBeOnTheScreen();
-  expect(screen.queryByText("TEST 101 · Field Studies")).not.toBeOnTheScreen();
+  expect(screen.getByText("Sample Room")).toBeOnTheScreen();
+  expect(screen.getByText("TEST 101 · Field Studies")).toBeOnTheScreen();
   expect(screen.queryByText("No matching results.")).not.toBeOnTheScreen();
   expect(classes.getClasses).toHaveBeenCalledTimes(1);
   expect(places.getPlaces).toHaveBeenCalledTimes(1);
+});
+
+test("Select all restores results after every category is turned off", async () => {
+  const user = userEvent.setup();
+  await render(<CampusSearch />);
+  await user.type(screen.getByLabelText("Search classes and places"), "Sample");
+  await screen.findByText("3 results");
+  await user.press(screen.getByRole("button", { name: "Filters" }));
+  expect(screen.getByRole("button", { name: "Select all" })).toBeDisabled();
+  for (const name of ["Classes", "Classrooms", "Water fountains", "Bathrooms"]) {
+    await user.press(screen.getByRole("checkbox", { name }));
+  }
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+  expect(screen.getByText("No matching results.")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Filters (0/4)" }));
+  await user.press(screen.getByRole("button", { name: "Select all" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+  expect(screen.getByText("Sample Room")).toBeOnTheScreen();
+  expect(screen.getByText("Sample Fountain")).toBeOnTheScreen();
+  expect(screen.getByText("TEST 101 · Field Studies")).toBeOnTheScreen();
 });
 
 test.each(["before", "after"])(
@@ -152,9 +176,22 @@ test.each(["before", "after"])(
     await user.type(screen.getByLabelText("Place name"), "New room");
     await user.press(screen.getByRole("radio", { name: "Classroom" }));
     await user.press(screen.getByRole("button", { name: "Save place" }));
-    expect(await screen.findByText("Place added.")).toBeOnTheScreen();
+    await user.press(
+      await screen.findByRole("button", {
+        name: "Feedback & Votes for New room",
+      }),
+    );
+    await user.press(
+      screen.getByRole("button", { name: "Close feedback modal" }),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Close feedback modal" }),
+    ).not.toBeOnTheScreen();
+    expect(screen.getByTestId("map").props.source.html).toContain(
+      "L.marker([37, -122])",
+    );
+    expect(screen.getByTestId("map").props.source.html).toContain("New room");
     if (timing === "before") await act(async () => finishLoading());
-    expect(screen.queryByText("New room")).not.toBeOnTheScreen();
     await user.type(
       screen.getByLabelText("Search classes and places"),
       "New room",

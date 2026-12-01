@@ -1,5 +1,7 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import Button from "../../ui/Button";
+import { typography } from "../../ui/theme";
 import { weekdays } from "./manualClass";
 
 type Props = {
@@ -22,17 +24,15 @@ export default function WeekdayPicker({
         {weekdays.map((day, i) => {
           const checked = days.includes(i + 1);
           return (
-            <Pressable
+            <Button
               key={day}
+              title={day}
+              variant={checked ? "primary" : "secondary"}
               accessibilityRole="checkbox"
               disabled={disabled}
               accessibilityLabel={`${day}, meeting ${meetingNumber}`}
               accessibilityState={{ checked, disabled }}
-              style={({ pressed }) => [
-                styles.day,
-                checked && styles.checked,
-                (pressed || disabled) && styles.dimmed,
-              ]}
+              style={styles.day}
               onPress={() =>
                 onChange(
                   checked
@@ -40,11 +40,7 @@ export default function WeekdayPicker({
                     : [...days, i + 1],
                 )
               }
-            >
-              <Text style={[styles.dayLabel, checked && styles.checkedLabel]}>
-                {day}
-              </Text>
-            </Pressable>
+            />
           );
         })}
       </View>
@@ -54,20 +50,7 @@ export default function WeekdayPicker({
 
 const styles = StyleSheet.create({
   field: { gap: 8 },
-  label: { color: "#1D2E24", fontSize: 15, fontWeight: "500" },
+  label: typography.body,
   days: { flexDirection: "row", gap: 4 },
-  day: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: "#ABB7AE",
-    backgroundColor: "#fff",
-  },
-  checked: { backgroundColor: "#174B35", borderColor: "#174B35" },
-  dayLabel: { color: "#1D2E24", fontSize: 13, fontWeight: "600" },
-  checkedLabel: { color: "#fff" },
-  dimmed: { opacity: 0.55 },
+  day: { flex: 1, paddingHorizontal: 0 },
 });

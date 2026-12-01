@@ -4,13 +4,10 @@ import { WebView } from "react-native-webview";
 import Marker from "./LeafletMarker";
 import LeafletMap from "./LeafletMap";
 import { readMapLocation, type MapLocation } from "./mapLocation";
-import { toPins } from "./pinLayer";
 import type { WalkingRoute } from "../../lib/walkingRoute";
 
 interface LeafletDisplayProps {
   markers: Array<Marker>;
-  // Pins swapped into the loaded map without reloading it (unlike `markers`).
-  pins?: Array<Marker>;
   // Shown as a "you are here" dot; null removes it.
   userLocation?: MapLocation | null;
   route?: WalkingRoute["geometry"] | null;
@@ -19,7 +16,6 @@ interface LeafletDisplayProps {
 
 export default function LeafletDisplay({
   markers,
-  pins,
   userLocation,
   route,
   onLocationSelect,
@@ -58,15 +54,6 @@ export default function LeafletDisplay({
       webView.current?.injectJavaScript(`${script}; true;`);
     }
   }, []);
-  const sendPins = useCallback(() => {
-    if (!pins) return;
-    const data = toPins(pins);
-    postToMap(
-      { type: "set-pins", pins: data },
-      `window.setPins?.(${JSON.stringify(data)})`,
-    );
-  }, [pins, postToMap]);
-  useEffect(sendPins, [sendPins]);
   // Pans to the dot only when the location changes, not when the map reloads.
   const sendUserLocation = useCallback(
     (pan: boolean) => {
@@ -90,7 +77,6 @@ export default function LeafletDisplay({
   // Messages sent before the page loads are lost, so resend on load.
   const syncMap = () => {
     updatePicker();
-    sendPins();
     sendUserLocation(false);
     sendRoute();
   };
@@ -107,7 +93,7 @@ export default function LeafletDisplay({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [receive]);
-  // recreate map html when searchbar used
+  // Only selecting a different place changes the map's initial markers.
   const mapHTML = useMemo(() => {
     const mapInstance = new LeafletMap();
     mapInstance.setMarkers(markers);

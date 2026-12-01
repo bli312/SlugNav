@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import Button from "../ui/Button";
+import Choice from "../ui/Choice";
+import Sheet from "../ui/Sheet";
+import { colors, surfaces, typography } from "../ui/theme";
 import { getSupabase } from "@/lib/supabase";
 import { useOptionalAuth } from "@/providers/auth-provider";
 import {
@@ -184,361 +185,205 @@ export default function PlaceFeedbackModal({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
-      <View style={styles.overlay}>
-        <View style={styles.container}>
-          {/* Header */}
-          <View style={styles.header}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.title}>{place.name}</Text>
-              <Text style={styles.subtitle}>
-                {placeTypes[place.type]} · Community Feedback
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close feedback modal"
-              onPress={onClose}
-              style={styles.closeButton}
-            >
-              <Text style={styles.closeText}>✕</Text>
-            </Pressable>
+    <Sheet
+      visible={visible}
+      title={place.name}
+      subtitle={placeTypes[place.type] + " · Community Feedback"}
+      closeLabel="Close feedback modal"
+      onClose={onClose}
+      footer={<PointsToastView />}
+    >
+      {error && (
+        <Text accessibilityRole="alert" style={styles.errorText}>
+          {error}
+        </Text>
+      )}
+
+      {loading ? (
+        <View style={styles.centered}>
+          <ActivityIndicator color={colors.primary} />
+        </View>
+      ) : (
+        <>
+          <PlacePhotos
+            place={place}
+            userId={userId}
+            onPhotoAdded={() => showPointsToast(20, "Photo added")}
+          />
+          {/* Like this location */}
+          <View style={styles.likeSection}>
+            <Button
+              title={`${isLiked ? "Liked" : "Like this location"} (${likesCount})`}
+              variant={isLiked ? "primary" : "secondary"}
+              accessibilityState={{ selected: isLiked }}
+              accessibilityLabel={
+                isLiked ? "Unlike this location" : "Like this location"
+              }
+              onPress={() => void handleToggleLike()}
+            />
           </View>
 
-          {error && (
-            <Text accessibilityRole="alert" style={styles.errorText}>
-              {error}
-            </Text>
-          )}
-
-          {loading ? (
-            <View style={styles.centered}>
-              <ActivityIndicator color="#174B35" />
-            </View>
-          ) : (
-            <ScrollView style={styles.scroll}>
-              <PlacePhotos
-                place={place}
-                userId={userId}
-                onPhotoAdded={() => showPointsToast(20, "Photo added")}
-              />
-              {/* Like this location */}
-              <View style={styles.likeSection}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    isLiked ? "Unlike this location" : "Like this location"
-                  }
-                  onPress={() => void handleToggleLike()}
-                  style={[styles.likeButton, isLiked && styles.likeButtonLiked]}
-                >
-                  <Text style={styles.likeIcon}>{isLiked ? "❤️" : "🤍"}</Text>
-                  <Text
-                    style={[styles.likeText, isLiked && styles.likeTextLiked]}
-                  >
-                    {isLiked ? "Liked" : "Like this location"} ({likesCount})
-                  </Text>
-                </Pressable>
-              </View>
-
-              {/* 1. Predefined Voting Options */}
-              <View style={styles.section}>
-                <Text style={styles.sectionHeader}>🗳️ Feature Voting</Text>
-                {voteOptions.map((opt) => {
-                  const summary = feedback?.votes[opt.key];
-                  return (
-                    <View key={opt.key} style={styles.optionContainer}>
-                      <Text style={styles.optionLabel}>{opt.label}</Text>
-                      <View style={styles.choicesRow}>
-                        {opt.choices.map((choice) => {
-                          const count = summary?.counts[choice.value] ?? 0;
-                          const isSelected =
-                            summary?.userChoice === choice.value;
-                          return (
-                            <Pressable
-                              key={choice.value}
-                              accessibilityRole="button"
-                              accessibilityLabel={`${opt.label}: ${choice.label} (${count})`}
-                              onPress={() =>
-                                void handleVote(opt.key, choice.value)
-                              }
-                              style={[
-                                styles.choiceButton,
-                                isSelected && styles.choiceButtonSelected,
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.choiceText,
-                                  isSelected && styles.choiceTextSelected,
-                                ]}
-                              >
-                                {choice.label} ({count})
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-
-              {/* 2. Comments */}
-              <View style={styles.section}>
-                <Text style={styles.sectionHeader}>💬 Student Comments</Text>
-                <View style={styles.commentInputRow}>
-                  <TextInput
-                    accessibilityLabel="Write a comment"
-                    placeholder="Share tips about this place..."
-                    value={commentText}
-                    onChangeText={setCommentText}
-                    style={styles.commentInput}
-                  />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Post comment"
-                    disabled={!commentText.trim() || submittingComment}
-                    onPress={() => void handleAddComment()}
-                    style={[
-                      styles.postButton,
-                      (!commentText.trim() || submittingComment) &&
-                        styles.disabledButton,
-                    ]}
-                  >
-                    <Text style={styles.postButtonText}>
-                      {submittingComment ? "..." : "Post"}
-                    </Text>
-                  </Pressable>
-                </View>
-
-                {feedback?.comments.length ? (
-                  feedback.comments.map((item) => (
-                    <View key={item.id} style={styles.commentCard}>
-                      <View style={styles.commentHeader}>
-                        <Text style={styles.commentAuthor}>
-                          {item.userId === userId ? "You" : "UCSC Student"}
-                        </Text>
-                        {item.userId === userId && (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Delete comment ${item.id}`}
-                            onPress={() => void handleDeleteComment(item.id)}
-                          >
-                            <Text style={styles.deleteText}>Delete</Text>
-                          </Pressable>
-                        )}
-                      </View>
-                      <Text style={styles.commentContent}>{item.content}</Text>
-                    </View>
-                  ))
-                ) : (
-                  <Text style={styles.emptyText}>No comments yet.</Text>
-                )}
-              </View>
-
-              {/* 3. Reporting */}
-              <View style={[styles.section, { borderBottomWidth: 0 }]}>
-                {feedback?.hasReported ? (
-                  <Text style={styles.reportedNotice}>
-                    ✓ You have reported this place for review.
-                  </Text>
-                ) : showReportForm ? (
-                  <View style={styles.reportForm}>
-                    <Text style={styles.sectionHeader}>
-                      ⚠️ Report This Place
-                    </Text>
-                    <Text style={styles.fieldLabel}>Select reason:</Text>
-                    <View style={styles.reasonsList}>
-                      {Object.entries(reportReasons).map(([rKey, rLabel]) => (
-                        <Pressable
-                          key={rKey}
-                          accessibilityRole="radio"
-                          accessibilityLabel={rLabel}
-                          accessibilityState={{
-                            checked: reportReason === rKey,
-                          }}
-                          onPress={() => setReportReason(rKey as ReportReason)}
-                          style={[
-                            styles.reasonOption,
-                            reportReason === rKey &&
-                              styles.reasonOptionSelected,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.reasonText,
-                              reportReason === rKey &&
-                                styles.reasonTextSelected,
-                            ]}
-                          >
-                            {rLabel}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </View>
-                    <TextInput
-                      accessibilityLabel="Report details"
-                      placeholder="Additional details (optional)..."
-                      value={reportDetails}
-                      onChangeText={setReportDetails}
-                      style={styles.detailsInput}
-                    />
-                    <View style={styles.reportActions}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Submit report"
-                        disabled={submittingReport}
-                        onPress={() => void handleSubmitReport()}
-                        style={styles.submitReportButton}
-                      >
-                        <Text style={styles.submitReportText}>
-                          {submittingReport ? "Submitting..." : "Submit Report"}
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Cancel report"
-                        onPress={() => setShowReportForm(false)}
-                        style={styles.cancelReportButton}
-                      >
-                        <Text style={styles.cancelReportText}>Cancel</Text>
-                      </Pressable>
-                    </View>
+          {/* 1. Predefined Voting Options */}
+          <View style={styles.section}>
+            <Text style={styles.sectionHeader}>Features</Text>
+            {voteOptions.map((opt) => {
+              const summary = feedback?.votes[opt.key];
+              return (
+                <View key={opt.key} style={styles.optionContainer}>
+                  <Text style={styles.optionLabel}>{opt.label}</Text>
+                  <View style={styles.choicesRow}>
+                    {opt.choices.map((choice) => {
+                      const count = summary?.counts[choice.value] ?? 0;
+                      const isSelected = summary?.userChoice === choice.value;
+                      return (
+                        <Button
+                          key={choice.value}
+                          title={`${choice.label} (${count})`}
+                          variant={isSelected ? "primary" : "secondary"}
+                          accessibilityState={{ selected: isSelected }}
+                          accessibilityLabel={`${opt.label}: ${choice.label} (${count})`}
+                          onPress={() => void handleVote(opt.key, choice.value)}
+                        />
+                      );
+                    })}
                   </View>
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Report an issue with this place"
-                    onPress={() => setShowReportForm(true)}
-                    style={styles.reportTrigger}
-                  >
-                    <Text style={styles.reportTriggerText}>
-                      🚩 Report an issue with this place
+                </View>
+              );
+            })}
+          </View>
+
+          {/* 2. Comments */}
+          <View style={styles.section}>
+            <Text style={styles.sectionHeader}>Comments</Text>
+            <View style={styles.commentInputRow}>
+              <TextInput
+                accessibilityLabel="Write a comment"
+                placeholder="Share tips about this place..."
+                value={commentText}
+                onChangeText={setCommentText}
+                style={styles.commentInput}
+              />
+              <Button
+                title={submittingComment ? "Posting…" : "Post"}
+                accessibilityLabel="Post comment"
+                disabled={!commentText.trim() || submittingComment}
+                onPress={() => void handleAddComment()}
+              />
+            </View>
+
+            {feedback?.comments.length ? (
+              feedback.comments.map((item) => (
+                <View key={item.id} style={styles.commentCard}>
+                  <View style={styles.commentHeader}>
+                    <Text style={styles.commentAuthor}>
+                      {item.userId === userId ? "You" : "UCSC Student"}
                     </Text>
-                  </Pressable>
-                )}
+                    {item.userId === userId && (
+                      <Button
+                        title="Delete"
+                        variant="danger"
+                        accessibilityLabel={`Delete comment ${item.id}`}
+                        onPress={() => void handleDeleteComment(item.id)}
+                      />
+                    )}
+                  </View>
+                  <Text style={styles.commentContent}>{item.content}</Text>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.emptyText}>No comments yet.</Text>
+            )}
+          </View>
+
+          {/* 3. Reporting */}
+          <View style={[styles.section, { borderBottomWidth: 0 }]}>
+            {feedback?.hasReported ? (
+              <Text style={styles.reportedNotice}>
+                ✓ You have reported this place for review.
+              </Text>
+            ) : showReportForm ? (
+              <View style={styles.reportForm}>
+                <Text style={styles.sectionHeader}>Report this place</Text>
+                <Text style={styles.fieldLabel}>Select reason:</Text>
+                <View style={styles.reasonsList}>
+                  {Object.entries(reportReasons).map(([rKey, rLabel]) => (
+                    <Choice
+                      key={rKey}
+                      role="radio"
+                      label={rLabel}
+                      checked={reportReason === rKey}
+                      onPress={() => setReportReason(rKey as ReportReason)}
+                    />
+                  ))}
+                </View>
+                <TextInput
+                  accessibilityLabel="Report details"
+                  placeholder="Additional details (optional)..."
+                  value={reportDetails}
+                  onChangeText={setReportDetails}
+                  style={styles.detailsInput}
+                />
+                <View style={styles.reportActions}>
+                  <Button
+                    title={submittingReport ? "Submitting…" : "Submit report"}
+                    accessibilityLabel="Submit report"
+                    disabled={submittingReport}
+                    onPress={() => void handleSubmitReport()}
+                  />
+                  <Button
+                    title="Cancel"
+                    variant="secondary"
+                    accessibilityLabel="Cancel report"
+                    onPress={() => setShowReportForm(false)}
+                  />
+                </View>
               </View>
-            </ScrollView>
-          )}
-          <PointsToastView />
-        </View>
-      </View>
-    </Modal>
+            ) : (
+              <Button
+                title="Report an issue with this place"
+                variant="quiet"
+                accessibilityLabel="Report an issue with this place"
+                onPress={() => setShowReportForm(true)}
+              />
+            )}
+          </View>
+        </>
+      )}
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
-    justifyContent: "flex-end",
-  },
-  container: {
-    backgroundColor: "#fff",
-    borderTopLeftRadius: 16,
-    borderTopRightRadius: 16,
-    maxHeight: "85%",
-    paddingBottom: 24,
-    position: "relative",
-    overflow: "hidden",
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: "#E2E8E4",
-  },
-  title: { fontSize: 18, fontWeight: "700", color: "#1D2E24" },
-  subtitle: { fontSize: 13, color: "#526259", marginTop: 2 },
-  closeButton: {
-    padding: 8,
-    borderRadius: 16,
-    backgroundColor: "#F0F4F1",
-    marginLeft: 12,
-  },
-  closeText: { fontSize: 16, color: "#1D2E24", fontWeight: "bold" },
-  errorText: { color: "#A12828", padding: 12 },
+  errorText: { ...typography.detail, color: colors.error, padding: 12 },
   centered: { padding: 40, alignItems: "center" },
-  scroll: { paddingHorizontal: 16 },
   likeSection: {
     paddingVertical: 12,
     alignItems: "flex-start",
     borderBottomWidth: 1,
-    borderBottomColor: "#E2E8E4",
+    borderBottomColor: colors.border,
   },
-  likeButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#D7DFD8",
-    backgroundColor: "#F6F8F5",
-  },
-  likeButtonLiked: {
-    borderColor: "#E0245E",
-    backgroundColor: "#FFF0F4",
-  },
-  likeIcon: { fontSize: 16 },
-  likeText: { fontSize: 14, fontWeight: "600", color: "#1D2E24" },
-  likeTextLiked: { color: "#E0245E" },
   section: {
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: "#E2E8E4",
+    borderBottomColor: colors.border,
   },
   sectionHeader: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#174B35",
+    ...typography.title,
     marginBottom: 10,
   },
   optionContainer: { marginBottom: 12 },
   optionLabel: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#1D2E24",
+    ...typography.title,
     marginBottom: 6,
   },
   choicesRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  choiceButton: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: "#ABB7AE",
-    backgroundColor: "#F6F8F5",
-  },
-  choiceButtonSelected: {
-    backgroundColor: "#174B35",
-    borderColor: "#174B35",
-  },
-  choiceText: { fontSize: 13, color: "#1D2E24" },
-  choiceTextSelected: { color: "#fff", fontWeight: "600" },
   commentInputRow: { flexDirection: "row", gap: 8, marginBottom: 12 },
   commentInput: {
+    ...surfaces.input,
     flex: 1,
-    borderWidth: 1,
-    borderColor: "#ABB7AE",
-    borderRadius: 6,
-    padding: 8,
-    fontSize: 14,
-    backgroundColor: "#F9FAF9",
   },
-  postButton: {
-    backgroundColor: "#174B35",
-    borderRadius: 6,
-    paddingHorizontal: 14,
-    justifyContent: "center",
-  },
-  disabledButton: { opacity: 0.5 },
-  postButtonText: { color: "#fff", fontWeight: "600", fontSize: 13 },
   commentCard: {
-    backgroundColor: "#F6F8F5",
+    backgroundColor: colors.background,
     borderRadius: 8,
     padding: 10,
     marginBottom: 8,
@@ -548,54 +393,24 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     marginBottom: 4,
   },
-  commentAuthor: { fontSize: 12, fontWeight: "600", color: "#526259" },
-  deleteText: { fontSize: 12, color: "#A12828" },
-  commentContent: { fontSize: 14, color: "#1D2E24" },
-  emptyText: { fontSize: 13, color: "#8B9890", fontStyle: "italic" },
-  reportTrigger: { paddingVertical: 8, alignItems: "center" },
-  reportTriggerText: { color: "#A12828", fontSize: 13, fontWeight: "500" },
+  commentAuthor: typography.title,
+  commentContent: typography.body,
+  emptyText: typography.detail,
   reportedNotice: {
-    color: "#174B35",
-    fontSize: 13,
-    fontWeight: "500",
+    ...typography.detail,
+    color: colors.primary,
     textAlign: "center",
   },
-  reportForm: { backgroundColor: "#FDF4F4", padding: 12, borderRadius: 8 },
-  fieldLabel: { fontSize: 13, color: "#526259", marginBottom: 6 },
+  reportForm: {
+    backgroundColor: colors.background,
+    padding: 12,
+    borderRadius: 8,
+  },
+  fieldLabel: { ...typography.detail, marginBottom: 6 },
   reasonsList: { gap: 6, marginBottom: 8 },
-  reasonOption: {
-    padding: 8,
-    borderWidth: 1,
-    borderColor: "#E0B6B6",
-    borderRadius: 6,
-    backgroundColor: "#fff",
-  },
-  reasonOptionSelected: {
-    borderColor: "#A12828",
-    backgroundColor: "#F9EAEA",
-  },
-  reasonText: { fontSize: 13, color: "#1D2E24" },
-  reasonTextSelected: { color: "#A12828", fontWeight: "600" },
   detailsInput: {
-    borderWidth: 1,
-    borderColor: "#E0B6B6",
-    borderRadius: 6,
-    padding: 8,
-    fontSize: 13,
-    backgroundColor: "#fff",
+    ...surfaces.input,
     marginBottom: 8,
   },
   reportActions: { flexDirection: "row", gap: 8, justifyContent: "flex-end" },
-  submitReportButton: {
-    backgroundColor: "#A12828",
-    borderRadius: 6,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-  },
-  submitReportText: { color: "#fff", fontSize: 13, fontWeight: "600" },
-  cancelReportButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-  },
-  cancelReportText: { color: "#526259", fontSize: 13 },
 });

@@ -1,6 +1,7 @@
 import React from "react";
 import { beforeEach, expect, jest, test } from "@jest/globals";
 import {
+  fireEvent,
   render,
   screen,
   userEvent,
@@ -33,7 +34,7 @@ jest.mock("expo-location", () => ({
   getCurrentPositionAsync: jest.fn(),
   Accuracy: { Balanced: 3 },
 }));
-// Records the JavaScript the app sends to the map, such as new pins.
+// Records the JavaScript the app sends to update the location dot.
 const mockInjected: string[] = [];
 jest.mock("react-native-webview", () => {
   const { forwardRef, useImperativeHandle } =
@@ -94,108 +95,139 @@ beforeEach(() => {
 });
 
 const mapHTML = (): string => screen.getByTestId("map").props.source.html;
-// The popups of the pins most recently sent to the map.
-const pinPopups = (): string[] => {
-  const prefix = "window.setPins?.(";
-  const script = mockInjected.filter((item) => item.startsWith(prefix)).at(-1);
-  if (!script) return [];
-  return JSON.parse(script.slice(prefix.length, -"); true;".length)).map(
-    (pin: { popup: string }) => pin.popup,
-  );
-};
-
-test("pins for every selected place type show without searching", async () => {
-  await render(<CampusSearch />);
-  await waitFor(() => expect(pinPopups()).toHaveLength(3));
-  const popups = pinPopups().join("\n");
-  expect(popups).toContain("Sample Room");
-  expect(popups).toContain("Sample Fountain");
-  expect(popups).toContain("Far Bathroom");
-});
-
-test("turning off a type removes its pins without rebuilding the map", async () => {
+test("loaded places stay in search results until a place is selected", async () => {
   const user = userEvent.setup();
   await render(<CampusSearch />);
-  await waitFor(() => expect(pinPopups()).toHaveLength(3));
-  const htmlBefore = mapHTML();
-  await user.press(screen.getByRole("checkbox", { name: "Water fountains" }));
-  expect(pinPopups()).toHaveLength(2);
-  expect(pinPopups().join("\n")).not.toContain("Sample Fountain");
-  expect(mapHTML()).toBe(htmlBefore);
+  await fireEvent(screen.getByLabelText("Search classes and places"), "focus");
+  await screen.findByText("3 results");
+  await user.press(screen.getByRole("button", { name: "Back to map" }));
+  expect(mapHTML()).toContain("const markers = []");
 });
 
-test("Near me lists places within 1,000 ft of you, closest first", async () => {
+async function nearMe(user: ReturnType<typeof userEvent.setup>) {
+  await user.press(screen.getByRole("button", { name: /^Filters/ }));
+  await user.press(
+    screen.getByRole("radio", { name: "Near me (within 1,000 ft)" }),
+  );
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+}
+
+test("distance and categories filter search results, with nearby results closest first", async () => {
   const user = userEvent.setup();
   allowLocation(37, -122);
   await render(<CampusSearch />);
-  await user.press(screen.getByRole("checkbox", { name: "Near me" }));
-  expect(await screen.findByText("Within 1,000 ft of you")).toBeOnTheScreen();
-  const distances = screen
-    .getAllByText(/ · \d+ ft$/)
-    .map((item) => item.props.children.join(""));
-  expect(distances).toEqual(["Classroom · 0 ft", "Water fountain · 182 ft"]);
+  expect(location.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+  await nearMe(user);
+  await fireEvent(screen.getByLabelText("Search classes and places"), "focus");
+  expect(
+    (await screen.findAllByText(/ · \d+ ft$/)).map(
+      (item) => item.props.children,
+    ),
+  ).toEqual(["Classroom · 0 ft", "Water fountain · 182 ft"]);
   expect(screen.queryByText("Far Bathroom")).not.toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: /^Filters/ }));
+  await user.press(screen.getByRole("checkbox", { name: "Classrooms" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+  expect(screen.queryByText("Sample Room")).not.toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: /^Filters/ }));
+  await user.press(screen.getByRole("radio", { name: "All places" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+  expect(screen.getByText("Far Bathroom")).toBeOnTheScreen();
+  expect(screen.queryByText("Sample Room")).not.toBeOnTheScreen();
 });
 
-test("Near me shows a 'you are here' dot, and turning it off removes it", async () => {
+test("Near me shows a location dot, and All places removes it", async () => {
   const user = userEvent.setup();
   allowLocation(37, -122);
   await render(<CampusSearch />);
-  await user.press(screen.getByRole("checkbox", { name: "Near me" }));
-  await screen.findByText("Within 1,000 ft of you");
-  expect(mockInjected).toContain(
-    'window.setUserLocation?.({"latitude":37,"longitude":-122}, true); true;',
+  await nearMe(user);
+  await waitFor(() =>
+    expect(mockInjected).toContain(
+      'window.setUserLocation?.({"latitude":37,"longitude":-122}, true); true;',
+    ),
   );
-  await user.press(screen.getByRole("checkbox", { name: "Near me" }));
-  expect(mockInjected.at(-1)).toBe(
-    "window.setUserLocation?.(null, true); true;",
-  );
+  await user.press(screen.getByRole("button", { name: /^Filters/ }));
+  await user.press(screen.getByRole("radio", { name: "All places" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+  expect(
+    mockInjected
+      .filter((script) => script.startsWith("window.setUserLocation?.("))
+      .at(-1),
+  ).toBe("window.setUserLocation?.(null, true); true;");
 });
 
-test("Near me says so when nothing is within 1,000 ft", async () => {
+test("Near me does not fall back to distant results when nothing is nearby", async () => {
   const user = userEvent.setup();
   allowLocation(38, -122);
   await render(<CampusSearch />);
-  await user.press(screen.getByRole("checkbox", { name: "Near me" }));
-  expect(
-    await screen.findByText("No places within 1,000 ft of you."),
-  ).toBeOnTheScreen();
+  await nearMe(user);
+  await user.type(screen.getByLabelText("Search classes and places"), "Sample");
+  expect(await screen.findByText("No matching results.")).toBeOnTheScreen();
 });
 
-test("Near me explains when location permission is denied", async () => {
+test("denied location access explains how to switch back to All places", async () => {
   const user = userEvent.setup();
   location.requestForegroundPermissionsAsync.mockResolvedValue({
     granted: false,
   } as Location.LocationPermissionResponse);
   await render(<CampusSearch />);
-  await user.press(screen.getByRole("checkbox", { name: "Near me" }));
+  await nearMe(user);
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    /^Location is off for SlugNav/,
+    /Location is off for SlugNav/,
   );
   expect(location.getCurrentPositionAsync).not.toHaveBeenCalled();
+  await user.press(screen.getByRole("button", { name: /^Filters/ }));
+  await user.press(screen.getByRole("radio", { name: "All places" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  await user.type(screen.getByLabelText("Search classes and places"), "Sample");
+  expect(screen.getByText("Sample Room")).toBeOnTheScreen();
+  expect(screen.getByText("Sample Fountain")).toBeOnTheScreen();
 });
 
-test("tapping a nearby place shows its pin on the map", async () => {
+test("filtering and browsing results keeps the selected place until another is chosen", async () => {
   const user = userEvent.setup();
   allowLocation(37, -122);
   await render(<CampusSearch />);
-  await user.press(screen.getByRole("checkbox", { name: "Near me" }));
+  await nearMe(user);
+  await user.type(
+    screen.getByLabelText("Search classes and places"),
+    "Sample Fountain",
+  );
   await user.press(
     await screen.findByRole("button", { name: /^Sample Fountain/ }),
   );
   expect(mapHTML()).toContain("L.marker([37.0005, -122])");
   expect(mapHTML()).toContain(".openPopup()");
-  expect(pinPopups()).toEqual([]);
+  const selectedMap = mapHTML();
+  await user.press(screen.getByRole("button", { name: /^Filters/ }));
+  await user.press(screen.getByRole("checkbox", { name: "Water fountains" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+  expect(mapHTML()).toBe(selectedMap);
+  expect(screen.getByText("Sample Fountain")).toBeOnTheScreen();
+  await user.clear(screen.getByLabelText("Search classes and places"));
+  await user.type(screen.getByLabelText("Search classes and places"), "Sample");
+  expect(screen.queryByText("Sample Fountain")).not.toBeOnTheScreen();
+  expect(screen.getByText("Sample Room")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Back to map" }));
+  expect(mapHTML()).toBe(selectedMap);
+  expect(screen.getByText("Sample Fountain")).toBeOnTheScreen();
+  await fireEvent(screen.getByLabelText("Search classes and places"), "focus");
+  await user.press(screen.getByText("Sample Room"));
+  expect(mapHTML()).toContain("L.marker([37, -122])");
+  expect(mapHTML()).not.toContain("L.marker([37.0005, -122])");
 });
 
-test("typing a search hides the Near me list and shows search results", async () => {
+test("typed searches respect Near me instead of silently ignoring distance", async () => {
   const user = userEvent.setup();
   allowLocation(37, -122);
   await render(<CampusSearch />);
-  await user.press(screen.getByRole("checkbox", { name: "Near me" }));
-  await screen.findByText("Within 1,000 ft of you");
+  await nearMe(user);
   await user.type(screen.getByLabelText("Search classes and places"), "Far");
-  expect(screen.queryByText("Within 1,000 ft of you")).not.toBeOnTheScreen();
+  expect(await screen.findByText("No matching results.")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: /^Filters/ }));
+  await user.press(screen.getByRole("radio", { name: "All places" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
   expect(
     screen.getByRole("button", { name: "Far Bathroom Bathroom" }),
   ).toBeOnTheScreen();

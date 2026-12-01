@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Button,
   FlatList,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import Button from "../ui/Button";
+import ListRow from "../ui/ListRow";
+import EmptyState from "../ui/EmptyState";
+import { colors, surfaces, typography } from "../ui/theme";
 import { getSupabase } from "@/lib/supabase";
 import { useOptionalAuth } from "@/providers/auth-provider";
 import {
@@ -101,7 +103,7 @@ export default function LeaderboardScreen() {
       <View style={styles.centered}>
         <ActivityIndicator
           accessibilityLabel="Loading leaderboard"
-          color="#174B35"
+          color={colors.primary}
           size="large"
         />
         <Text style={styles.loadingText}>Loading campus contributors…</Text>
@@ -138,21 +140,12 @@ export default function LeaderboardScreen() {
             </View>
           </View>
 
-          <View style={styles.userStatsRow}>
-            <View style={styles.statItem}>
-              <Text style={styles.statNumber}>
-                {formatPoints(userRank.totalPoints)}
-              </Text>
-              <Text style={styles.statLabel}>Total Points</Text>
-            </View>
-            <View style={styles.statDivider} />
-            <View style={styles.statItem}>
-              <Text style={styles.statNumber}>
-                {userRank.contributionsCount}
-              </Text>
-              <Text style={styles.statLabel}>Contributions</Text>
-            </View>
-          </View>
+          <Text style={typography.detail}>
+            {formatPoints(userRank.totalPoints)} · {userRank.contributionsCount}{" "}
+            {userRank.contributionsCount === 1
+              ? "contribution"
+              : "contributions"}
+          </Text>
 
           {/* Edit Display Name Toggle / Form */}
           {isEditingName ? (
@@ -162,7 +155,8 @@ export default function LeaderboardScreen() {
                 maxLength={32}
                 onChangeText={setNameInput}
                 placeholder="Choose a display name"
-                style={styles.nameInput}
+                style={surfaces.input}
+                placeholderTextColor={colors.muted}
                 value={nameInput}
               />
               {nameError && (
@@ -171,19 +165,15 @@ export default function LeaderboardScreen() {
                 </Text>
               )}
               <View style={styles.editButtonsRow}>
-                <Pressable
-                  accessibilityRole="button"
+                <Button
+                  title={savingName ? "Saving…" : "Save name"}
                   accessibilityLabel="Save display name"
                   disabled={savingName}
                   onPress={() => void handleSaveDisplayName()}
-                  style={[styles.saveBtn, savingName && styles.btnDisabled]}
-                >
-                  <Text style={styles.saveBtnText}>
-                    {savingName ? "Saving…" : "Save Name"}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
+                />
+                <Button
+                  title="Cancel"
+                  variant="secondary"
                   accessibilityLabel="Cancel editing display name"
                   disabled={savingName}
                   onPress={() => {
@@ -191,23 +181,16 @@ export default function LeaderboardScreen() {
                     setIsEditingName(false);
                     setNameError(null);
                   }}
-                  style={styles.cancelBtn}
-                >
-                  <Text style={styles.cancelBtnText}>Cancel</Text>
-                </Pressable>
+                />
               </View>
             </View>
           ) : (
-            <Pressable
-              accessibilityRole="button"
+            <Button
+              title="Edit display name"
+              variant="secondary"
               accessibilityLabel="Change your display name"
               onPress={() => setIsEditingName(true)}
-              style={styles.editNameButton}
-            >
-              <Text style={styles.editNameButtonText}>
-                ✏️ Edit Display Name
-              </Text>
-            </Pressable>
+            />
           )}
         </View>
       )}
@@ -228,13 +211,10 @@ export default function LeaderboardScreen() {
         keyExtractor={(item) => item.userId}
         ListEmptyComponent={
           !error ? (
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyTitle}>No Contributors Yet</Text>
-              <Text style={styles.emptySubtitle}>
-                Add campus places, photos, reviews, or votes to earn points and
-                lead the board!
-              </Text>
-            </View>
+            <EmptyState
+              title="No Contributors Yet"
+              description="Add campus places, photos, reviews, or votes to earn points and lead the board!"
+            />
           ) : undefined
         }
         ListHeaderComponent={
@@ -245,23 +225,14 @@ export default function LeaderboardScreen() {
         renderItem={({ item }) => {
           const isCurrentUser = item.userId === currentUserId;
           return (
-            <View
+            <ListRow
               accessibilityLabel={`Rank ${item.rank}: ${item.displayName}, ${item.totalPoints} points${
                 isCurrentUser ? ", your account" : ""
               }`}
-              style={[
-                styles.entryCard,
-                isCurrentUser && styles.currentUserEntryCard,
-                item.rank === 1 && styles.firstPlaceCard,
-              ]}
+              highlighted={isCurrentUser}
             >
               <View style={styles.rankBadgeContainer}>
-                <Text
-                  style={[
-                    styles.rankBadgeText,
-                    item.rank <= 3 && styles.topRankText,
-                  ]}
-                >
+                <Text style={styles.rankBadgeText}>
                   {renderRankBadge(item.rank)}
                 </Text>
               </View>
@@ -271,11 +242,7 @@ export default function LeaderboardScreen() {
                   <Text numberOfLines={1} style={styles.entryName}>
                     {item.displayName}
                   </Text>
-                  {isCurrentUser && (
-                    <View style={styles.youBadge}>
-                      <Text style={styles.youBadgeText}>You</Text>
-                    </View>
-                  )}
+                  {isCurrentUser && <Text style={typography.detail}>You</Text>}
                 </View>
                 <Text style={styles.entryContributions}>
                   {item.contributionsCount}{" "}
@@ -285,12 +252,10 @@ export default function LeaderboardScreen() {
                 </Text>
               </View>
 
-              <View style={styles.entryPoints}>
-                <Text style={styles.pointsText}>
-                  {formatPoints(item.totalPoints)}
-                </Text>
-              </View>
-            </View>
+              <Text style={styles.pointsText}>
+                {formatPoints(item.totalPoints)}
+              </Text>
+            </ListRow>
           );
         }}
       />
@@ -301,47 +266,36 @@ export default function LeaderboardScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#F6F8F5",
+    backgroundColor: colors.background,
   },
   centered: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
-    backgroundColor: "#F6F8F5",
+    backgroundColor: colors.background,
   },
   loadingText: {
     marginTop: 12,
-    fontSize: 14,
-    color: "#526259",
+    ...typography.detail,
   },
   privacyBanner: {
-    backgroundColor: "#EAF3ED",
+    backgroundColor: colors.secondary,
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderBottomWidth: 1,
-    borderBottomColor: "#D3E4D7",
+    borderBottomColor: colors.border,
   },
   privacyBannerText: {
-    fontSize: 12,
-    color: "#174B35",
-    fontWeight: "500",
+    ...typography.detail,
+    color: colors.primary,
     textAlign: "center",
   },
   currentUserCard: {
-    backgroundColor: "#FFFFFF",
+    ...surfaces.card,
     marginHorizontal: 16,
     marginTop: 12,
     marginBottom: 8,
-    padding: 16,
-    borderRadius: 12,
-    borderWidth: 2,
-    borderColor: "#174B35",
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 2,
     gap: 12,
   },
   userCardHeader: {
@@ -354,154 +308,51 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   standingLabel: {
-    fontSize: 11,
+    ...typography.detail,
     fontWeight: "700",
-    color: "#174B35",
+    color: colors.primary,
     letterSpacing: 0.5,
   },
-  userDisplayName: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#1D2E24",
-  },
+  userDisplayName: typography.title,
   userRankPill: {
-    backgroundColor: "#174B35",
+    backgroundColor: colors.primary,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 16,
   },
   userRankText: {
-    color: "#FFFFFF",
-    fontWeight: "700",
-    fontSize: 14,
-  },
-  userStatsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-around",
-    backgroundColor: "#F6F8F5",
-    borderRadius: 8,
-    paddingVertical: 10,
-  },
-  statItem: {
-    alignItems: "center",
-    flex: 1,
-  },
-  statNumber: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#1D2E24",
-  },
-  statLabel: {
-    fontSize: 11,
-    color: "#526259",
-    marginTop: 2,
-  },
-  statDivider: {
-    width: 1,
-    height: 24,
-    backgroundColor: "#D7DFD8",
-  },
-  editNameButton: {
-    alignSelf: "flex-end",
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-  },
-  editNameButtonText: {
-    fontSize: 13,
-    color: "#174B35",
-    fontWeight: "600",
+    ...typography.title,
+    color: colors.surface,
   },
   editNameSection: {
     gap: 8,
     marginTop: 4,
   },
-  nameInput: {
-    borderWidth: 1,
-    borderColor: "#D7DFD8",
-    borderRadius: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontSize: 14,
-    backgroundColor: "#FAFAFA",
-    color: "#1D2E24",
-  },
   nameErrorText: {
-    color: "#A12828",
-    fontSize: 12,
+    ...typography.detail,
+    color: colors.error,
   },
   editButtonsRow: {
     flexDirection: "row",
     gap: 8,
     justifyContent: "flex-end",
   },
-  saveBtn: {
-    backgroundColor: "#174B35",
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-  },
-  saveBtnText: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  cancelBtn: {
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-  },
-  cancelBtnText: {
-    color: "#526259",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  btnDisabled: {
-    opacity: 0.6,
-  },
   listContent: {
     paddingHorizontal: 16,
     paddingBottom: 24,
-    gap: 8,
   },
   sectionHeader: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#1D2E24",
+    ...typography.title,
     marginTop: 8,
     marginBottom: 6,
-  },
-  entryCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#D7DFD8",
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    gap: 12,
-  },
-  firstPlaceCard: {
-    borderColor: "#E5A823",
-    backgroundColor: "#FFFCF4",
-  },
-  currentUserEntryCard: {
-    borderColor: "#174B35",
-    backgroundColor: "#F2F8F4",
-    borderWidth: 1.5,
   },
   rankBadgeContainer: {
     minWidth: 48,
     alignItems: "center",
   },
   rankBadgeText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#526259",
-  },
-  topRankText: {
-    color: "#174B35",
+    ...typography.title,
+    color: colors.muted,
   },
   entryDetails: {
     flex: 1,
@@ -513,50 +364,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   entryName: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: "#1D2E24",
+    ...typography.title,
     flexShrink: 1,
   },
-  youBadge: {
-    backgroundColor: "#174B35",
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 10,
-  },
-  youBadgeText: {
-    color: "#FFFFFF",
-    fontSize: 10,
-    fontWeight: "700",
-  },
-  entryContributions: {
-    fontSize: 12,
-    color: "#526259",
-  },
-  entryPoints: {
-    alignItems: "flex-end",
-  },
+  entryContributions: typography.detail,
   pointsText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#174B35",
-  },
-  emptyContainer: {
-    padding: 36,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#1D2E24",
-    marginBottom: 6,
-  },
-  emptySubtitle: {
-    fontSize: 14,
-    color: "#526259",
-    textAlign: "center",
-    lineHeight: 20,
+    ...typography.title,
+    color: colors.primary,
   },
   errorContainer: {
     padding: 16,
@@ -564,8 +378,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   errorText: {
-    color: "#A12828",
-    fontSize: 14,
+    ...typography.detail,
+    color: colors.error,
     textAlign: "center",
   },
 });
