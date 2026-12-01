@@ -17,10 +17,26 @@ const HEADER_HEIGHT = 32;
 const timeRange = (event: CalendarEvent) =>
   `${formatCalendarTime(event.start)}–${formatCalendarTime(event.end)}`;
 
-export default function WeeklyCalendar({ classes }: { classes: Class[] }) {
+type Props = {
+  classes: Class[];
+  pendingIds: Set<string>;
+  error: string | null;
+  onRemove: (item: Class) => void;
+};
+
+export default function WeeklyCalendar({
+  classes,
+  pendingIds,
+  error,
+  onRemove,
+}: Props) {
   const [width, setWidth] = useState(0);
-  const [selected, setSelected] = useState<CalendarEvent | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const calendar = buildWeeklyCalendar(classes);
+  // Removing a class closes its details without closing another selected class.
+  const selected = calendar.days
+    .flat()
+    .find((event) => event.key === selectedKey);
   const dayWidth = Math.max(0, width - TIME_WIDTH) / 7;
   const height = (calendar.endHour - calendar.startHour) * HOUR_HEIGHT;
   const hours = Array.from(
@@ -83,7 +99,7 @@ export default function WeeklyCalendar({ classes }: { classes: Class[] }) {
                   ]
                     .filter(Boolean)
                     .join(", ")}
-                  onPress={() => setSelected(event)}
+                  onPress={() => setSelectedKey(event.key)}
                   style={[
                     styles.event,
                     {
@@ -117,19 +133,28 @@ export default function WeeklyCalendar({ classes }: { classes: Class[] }) {
             Time unavailable
           </Text>
           {calendar.unavailable.map((item) => (
-            <ClassCard key={item.id} item={item} />
+            <ClassCard
+              key={item.id}
+              item={item}
+              view="schedule"
+              pending={pendingIds.has(item.id)}
+              onPress={() => onRemove(item)}
+            />
           ))}
         </View>
       )}
       <Sheet
-        visible={selected !== null}
+        visible={!!selected}
         title="Class details"
         subtitle={selected ? calendarDays[selected.day - 1] : undefined}
         closeLabel="Close class details"
-        onClose={() => setSelected(null)}
+        onClose={() => setSelectedKey(null)}
       >
         {selected && (
           <ClassCard
+            view="schedule"
+            pending={pendingIds.has(selected.item.id)}
+            onPress={() => onRemove(selected.item)}
             item={{
               ...selected.item,
               meetings: [
@@ -138,6 +163,11 @@ export default function WeeklyCalendar({ classes }: { classes: Class[] }) {
             }}
           />
         )}
+        {error && (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
+        )}
       </Sheet>
     </View>
   );
@@ -145,6 +175,7 @@ export default function WeeklyCalendar({ classes }: { classes: Class[] }) {
 
 const styles = StyleSheet.create({
   content: { gap: 12 },
+  error: { ...typography.detail, color: colors.error },
   hour: { position: "absolute", left: 0, right: 0, flexDirection: "row" },
   hourLabel: {
     width: TIME_WIDTH,

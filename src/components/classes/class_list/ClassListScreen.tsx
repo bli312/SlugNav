@@ -102,7 +102,16 @@ function ClassesForUser({ userId }: { userId: string }) {
         keyboardShouldPersistTaps="handled"
       >
         {header}
-        {filtered.length ? <WeeklyCalendar classes={filtered} /> : empty}
+        {filtered.length ? (
+          <WeeklyCalendar
+            classes={filtered}
+            pendingIds={pendingIds}
+            error={error}
+            onRemove={(item) => void updateClass(item, true)}
+          />
+        ) : (
+          empty
+        )}
       </ScrollView>
     );
   }

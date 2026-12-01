@@ -1,6 +1,7 @@
 import React from "react";
 import { beforeEach, expect, jest, test } from "@jest/globals";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -65,6 +66,7 @@ async function resize(width: number) {
 }
 beforeEach(() => {
   jest.resetAllMocks();
+  api.removeClass.mockResolvedValue(undefined);
 });
 
 test("US-4.4-T-1 AC1 opens the saved catalog and manual schedule in Calendar view", async () => {
@@ -157,7 +159,7 @@ test("US-4.4-T-1 AC4 includes early and late classes and otherwise shows 8 AM to
   expect(screen.queryByText("10 PM")).not.toBeOnTheScreen();
 });
 
-test("US-4.4-T-1 AC6 opens full read-only details and handles missing class codes or locations", async () => {
+test("US-4.4-T-1 AC6 opens full details and handles missing class codes or locations", async () => {
   const user = userEvent.setup();
   const title =
     "A long sample class title that cannot fit inside a phone calendar block";
@@ -180,9 +182,7 @@ test("US-4.4-T-1 AC6 opens full read-only details and handles missing class code
     expect(details.getByText(name)).toBeOnTheScreen();
     expect(details.getByText(location)).toBeOnTheScreen();
     expect(details.getByText("9:00 AM–10:00 AM")).toBeOnTheScreen();
-    expect(
-      screen.queryByRole("button", { name: "Remove" }),
-    ).not.toBeOnTheScreen();
+    expect(details.getByRole("button", { name: "Remove" })).toBeEnabled();
     await user.press(
       screen.getByRole("button", { name: "Close class details" }),
     );
@@ -290,4 +290,87 @@ test("US-4.4-T-1 AC11 shows the unmatched-search message in either view", async 
     expect(screen.getByText("No matching classes.")).toBeOnTheScreen();
     expect(screen.queryByText("No saved classes yet.")).not.toBeOnTheScreen();
   }
+});
+
+test("removing a calendar class removes all its meetings from both views", async () => {
+  const user = userEvent.setup();
+  const item = course(1, {
+    class_meetings: [
+      meeting({ days_of_week: [1, 3] }),
+      meeting({ id: 2, days_of_week: [5] }),
+    ],
+  });
+  await show([item, course(2)]);
+  expect(screen.getAllByRole("button", { name: /^TEST 1,/ })).toHaveLength(3);
+  await user.press(event());
+  await user.press(screen.getByRole("button", { name: "Remove" }));
+  expect(api.removeClass).toHaveBeenCalledWith(
+    expect.anything(),
+    "student",
+    item,
+  );
+  expect(screen.queryByText("Class details")).not.toBeOnTheScreen();
+  expect(
+    screen.queryByRole("button", { name: /^TEST 1,/ }),
+  ).not.toBeOnTheScreen();
+  expect(event("TEST 2")).toBeOnTheScreen();
+  await user.press(screen.getByRole("tab", { name: "List view" }));
+  expect(screen.queryByText("Sample class 1")).not.toBeOnTheScreen();
+  expect(screen.getByText("Sample class 2")).toBeOnTheScreen();
+});
+
+test("a manual class with unavailable times can be removed from the calendar", async () => {
+  const user = userEvent.setup();
+  const item = course(1, { owner_id: "student", class_meetings: [] });
+  await show([item]);
+  expect(screen.getByText("Time unavailable")).toBeOnTheScreen();
+  expect(
+    screen.getByText("Removing this class deletes its private details."),
+  ).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Remove" }));
+  expect(api.removeClass).toHaveBeenCalledWith(
+    expect.anything(),
+    "student",
+    item,
+  );
+  expect(screen.getByText("No saved classes yet.")).toBeOnTheScreen();
+});
+
+test("calendar removal allows retry after failure and leaves another selected class usable", async () => {
+  let finish!: () => void;
+  api.removeClass
+    .mockRejectedValueOnce(new Error("Synthetic removal failure"))
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+  const user = userEvent.setup();
+  await show([course(), course(2)]);
+  await user.press(event());
+  await user.press(screen.getByRole("button", { name: "Remove" }));
+  const details = within(
+    screen.getByText("Class details").parent!.parent!.parent!,
+  );
+  expect(details.getByText("Sample class 1")).toBeOnTheScreen();
+  expect(details.getByRole("alert")).toHaveTextContent(
+    "Could not remove the class. Please try again.",
+  );
+  expect(details.getByRole("button", { name: "Remove" })).toBeEnabled();
+  await user.press(details.getByRole("button", { name: "Remove" }));
+  expect(details.getByRole("button", { name: "Removing…" })).toBeDisabled();
+  expect(details.queryByRole("alert")).not.toBeOnTheScreen();
+
+  await user.press(screen.getByRole("button", { name: "Close class details" }));
+  await user.press(event("TEST 2"));
+  expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
+  await act(async () => finish());
+  expect(screen.getByText("Class details")).toBeOnTheScreen();
+  expect(screen.getByText("Sample class 2")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Close class details" }));
+  expect(
+    screen.queryByRole("button", { name: /^TEST 1,/ }),
+  ).not.toBeOnTheScreen();
+  expect(event("TEST 2")).toBeOnTheScreen();
 });
