@@ -1,4 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  getAnonymousSlug,
+  getDisplayNamesMap,
+} from "../leaderboard/leaderboard.ts";
 
 export const PLACE_PHOTOS_BUCKET = "place-photos";
 export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -17,6 +21,7 @@ export type PlacePhoto = {
   id: number;
   placeId: number;
   userId: string;
+  authorName?: string;
   storagePath: string;
   createdAt: string;
   url: string;
@@ -147,7 +152,14 @@ export async function getPlacePhotos(
   const urls = new Map(
     (signed ?? []).map((item) => [item.path, item.signedUrl]),
   );
-  return rows.map((row) => toPhoto(row, urls.get(row.storage_path) ?? ""));
+  const namesMap = await getDisplayNamesMap(
+    client,
+    rows.map((row) => row.user_id),
+  );
+  return rows.map((row) => ({
+    ...toPhoto(row, urls.get(row.storage_path) ?? ""),
+    authorName: namesMap[row.user_id] ?? getAnonymousSlug(row.user_id),
+  }));
 }
 
 // Deletes the row first: access rules only let the uploader delete it, so if

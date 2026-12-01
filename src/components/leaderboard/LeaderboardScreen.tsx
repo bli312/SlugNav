@@ -2,9 +2,9 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import Button from "../ui/Button";
@@ -13,12 +13,15 @@ import EmptyState from "../ui/EmptyState";
 import { colors, surfaces, typography } from "../ui/theme";
 import { getSupabase } from "@/lib/supabase";
 import { useOptionalAuth } from "@/providers/auth-provider";
+import DisplayNameEditor from "./DisplayNameEditor";
 import {
   formatPoints,
+  formatSignedPoints,
   getLeaderboard,
+  getUserPointsHistory,
   getUserRank,
-  updateDisplayName,
   type LeaderboardEntry,
+  type PointsHistoryEntry,
   type UserRankSummary,
 } from "./leaderboard";
 
@@ -28,31 +31,28 @@ export default function LeaderboardScreen() {
 
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [userRank, setUserRank] = useState<UserRankSummary | null>(null);
+  const [pointsHistory, setPointsHistory] = useState<PointsHistoryEntry[]>([]);
+  const [showHistory, setShowHistory] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  // Display name editing state
-  const [isEditingName, setIsEditingName] = useState(false);
-  const [nameInput, setNameInput] = useState("");
-  const [savingName, setSavingName] = useState(false);
-  const [nameError, setNameError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const client = getSupabase();
-      const [boardData, rankData] = await Promise.all([
+      const [boardData, rankData, historyData] = await Promise.all([
         getLeaderboard(client),
         currentUserId
           ? getUserRank(client, currentUserId)
           : Promise.resolve(null),
+        currentUserId
+          ? getUserPointsHistory(client, currentUserId, 20).catch(() => [])
+          : Promise.resolve([]),
       ]);
       setLeaderboard(boardData);
       setUserRank(rankData);
-      if (rankData) {
-        setNameInput(rankData.displayName);
-      }
+      setPointsHistory(historyData);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not load leaderboard.",
@@ -66,29 +66,15 @@ export default function LeaderboardScreen() {
     void loadData();
   }, [loadData]);
 
-  async function handleSaveDisplayName() {
-    if (!currentUserId) return;
-    setNameError(null);
-    setSavingName(true);
-    try {
-      const client = getSupabase();
-      const updated = await updateDisplayName(client, currentUserId, nameInput);
-      setUserRank((prev) => (prev ? { ...prev, displayName: updated } : null));
-      setLeaderboard((prev) =>
-        prev.map((entry) =>
-          entry.userId === currentUserId
-            ? { ...entry, displayName: updated }
-            : entry,
-        ),
-      );
-      setIsEditingName(false);
-    } catch (err) {
-      setNameError(
-        err instanceof Error ? err.message : "Failed to update display name.",
-      );
-    } finally {
-      setSavingName(false);
-    }
+  function handleNameUpdated(updated: string) {
+    setUserRank((prev) => (prev ? { ...prev, displayName: updated } : null));
+    setLeaderboard((prev) =>
+      prev.map((entry) =>
+        entry.userId === currentUserId
+          ? { ...entry, displayName: updated }
+          : entry,
+      ),
+    );
   }
 
   const renderRankBadge = (rank: number) => {
@@ -147,50 +133,59 @@ export default function LeaderboardScreen() {
               : "contributions"}
           </Text>
 
-          {/* Edit Display Name Toggle / Form */}
-          {isEditingName ? (
-            <View style={styles.editNameSection}>
-              <TextInput
-                accessibilityLabel="Enter display name"
-                maxLength={32}
-                onChangeText={setNameInput}
-                placeholder="Choose a display name"
-                style={surfaces.input}
-                placeholderTextColor={colors.muted}
-                value={nameInput}
-              />
-              {nameError && (
-                <Text accessibilityRole="alert" style={styles.nameErrorText}>
-                  {nameError}
-                </Text>
+          <DisplayNameEditor
+            userId={currentUserId}
+            displayName={userRank.displayName}
+            onUpdated={handleNameUpdated}
+          />
+          <Button
+            title={showHistory ? "Hide points history" : "Points history"}
+            variant="quiet"
+            accessibilityLabel={
+              showHistory ? "Hide points history" : "View points history"
+            }
+            onPress={() => setShowHistory((prev) => !prev)}
+          />
+          {showHistory && (
+            <View style={styles.historySection}>
+              <Text style={styles.historyHeader}>Recent Points Activity</Text>
+              {pointsHistory.length === 0 ? (
+                <Text style={typography.detail}>No points activity yet.</Text>
+              ) : (
+                <ScrollView
+                  nestedScrollEnabled
+                  style={styles.historyScroll}
+                  contentContainerStyle={styles.historyScrollContent}
+                >
+                  {pointsHistory.map((item) => (
+                    <View key={item.id} style={styles.historyRow}>
+                      <Text
+                        style={[
+                          styles.historyPoints,
+                          item.points < 0
+                            ? styles.historyNegative
+                            : item.points === 0
+                              ? styles.historyZero
+                              : styles.historyPositive,
+                        ]}
+                      >
+                        {formatSignedPoints(item.points)}
+                      </Text>
+                      <View style={styles.historyDetails}>
+                        <Text style={typography.detail}>
+                          {item.description}
+                        </Text>
+                        {Boolean(item.createdAt) && (
+                          <Text style={styles.historyDate}>
+                            {new Date(item.createdAt).toLocaleDateString()}
+                          </Text>
+                        )}
+                      </View>
+                    </View>
+                  ))}
+                </ScrollView>
               )}
-              <View style={styles.editButtonsRow}>
-                <Button
-                  title={savingName ? "Saving…" : "Save name"}
-                  accessibilityLabel="Save display name"
-                  disabled={savingName}
-                  onPress={() => void handleSaveDisplayName()}
-                />
-                <Button
-                  title="Cancel"
-                  variant="secondary"
-                  accessibilityLabel="Cancel editing display name"
-                  disabled={savingName}
-                  onPress={() => {
-                    setNameInput(userRank.displayName);
-                    setIsEditingName(false);
-                    setNameError(null);
-                  }}
-                />
-              </View>
             </View>
-          ) : (
-            <Button
-              title="Edit display name"
-              variant="secondary"
-              accessibilityLabel="Change your display name"
-              onPress={() => setIsEditingName(true)}
-            />
           )}
         </View>
       )}
@@ -324,18 +319,40 @@ const styles = StyleSheet.create({
     ...typography.title,
     color: colors.surface,
   },
-  editNameSection: {
+  historySection: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: 10,
     gap: 8,
-    marginTop: 4,
   },
-  nameErrorText: {
+  historyHeader: {
     ...typography.detail,
-    color: colors.error,
+    fontWeight: "700",
+    color: colors.text,
   },
-  editButtonsRow: {
-    flexDirection: "row",
+  historyScroll: {
+    maxHeight: 240,
+  },
+  historyScrollContent: {
     gap: 8,
-    justifyContent: "flex-end",
+  },
+  historyRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+  },
+  historyPoints: {
+    ...typography.detail,
+    fontWeight: "700",
+    minWidth: 58,
+  },
+  historyPositive: { color: colors.primary },
+  historyZero: { color: colors.muted },
+  historyNegative: { color: colors.error },
+  historyDetails: { flex: 1, gap: 2 },
+  historyDate: {
+    ...typography.detail,
+    fontSize: 11,
   },
   listContent: {
     paddingHorizontal: 16,

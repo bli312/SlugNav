@@ -19,12 +19,18 @@ import { preparePhoto } from "./preparePhoto";
 type Props = {
   place: Place;
   userId?: string;
+  currentUserName?: string;
   // Called after a successful upload, e.g. to show the points pop-up.
-  onPhotoAdded?: () => void;
+  onPhotoAdded?: (photo: PlacePhoto) => void;
 };
 
 // The Photos section of a place's details: view, add, and delete your photos.
-export default function PlacePhotos({ place, userId, onPhotoAdded }: Props) {
+export default function PlacePhotos({
+  place,
+  userId,
+  currentUserName,
+  onPhotoAdded,
+}: Props) {
   const [photos, setPhotos] = useState<PlacePhoto[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -63,8 +69,11 @@ export default function PlacePhotos({ place, userId, onPhotoAdded }: Props) {
       setUploading(true);
       const photo = await preparePhoto(asset.uri, asset.width);
       const saved = await uploadPlacePhoto(getSupabase(), place.id, photo);
-      setPhotos((current) => [saved, ...current]);
-      onPhotoAdded?.();
+      setPhotos((current) => [
+        { ...saved, authorName: currentUserName || saved.authorName },
+        ...current,
+      ]);
+      onPhotoAdded?.(saved);
     } catch (error) {
       setActionError(
         error instanceof Error ? error.message : "Could not add the photo.",
@@ -115,6 +124,7 @@ export default function PlacePhotos({ place, userId, onPhotoAdded }: Props) {
           photos={photos}
           placeName={place.name}
           userId={userId}
+          currentUserName={currentUserName}
           onOpen={setOpenIndex}
           onDelete={(photo) => void removePhoto(photo)}
         />

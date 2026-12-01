@@ -222,23 +222,36 @@ function CommentsList({
     );
   return (
     <View style={styles.list}>
-      {comments.map((item) => (
-        <SubmissionCard
-          key={item.id}
-          item={item}
-          date={item.createdAt}
-          action={
-            <Button
-              title="Delete"
-              variant="danger"
-              accessibilityLabel={"Delete comment on " + item.placeName}
-              onPress={() => onDelete(item.id)}
-            />
-          }
-        >
-          <Text style={typography.body}>{item.content}</Text>
-        </SubmissionCard>
-      ))}
+      {comments.map((item) => {
+        const isDeleted = Boolean(item.deletedAt);
+        const statusLabel =
+          item.deletedReason === "moderated"
+            ? "Removed by moderator (-5 pts)"
+            : isDeleted
+              ? "Deleted by you"
+              : null;
+        return (
+          <SubmissionCard
+            key={item.id}
+            item={item}
+            date={item.createdAt}
+            action={
+              isDeleted ? (
+                <Text style={styles.deletedLabel}>{statusLabel}</Text>
+              ) : (
+                <Button
+                  title="Delete"
+                  variant="danger"
+                  accessibilityLabel={"Delete comment on " + item.placeName}
+                  onPress={() => onDelete(item.id)}
+                />
+              )
+            }
+          >
+            <Text style={typography.body}>{item.content}</Text>
+          </SubmissionCard>
+        );
+      })}
     </View>
   );
 }
@@ -352,5 +365,10 @@ const styles = StyleSheet.create({
     color: colors.error,
     padding: 12,
     textAlign: "center",
+  },
+  deletedLabel: {
+    ...typography.detail,
+    color: colors.muted,
+    fontStyle: "italic",
   },
 });
