@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import Button from "../ui/Button";
 import { colors, typography } from "../ui/theme";
 import * as ImagePicker from "expo-image-picker";
@@ -12,6 +12,8 @@ import {
   type PlacePhoto,
 } from "./photos";
 import type { Place } from "./places";
+import PhotoThumbnails from "./PhotoThumbnails";
+import PhotoViewer from "./PhotoViewer";
 import { preparePhoto } from "./preparePhoto";
 
 type Props = {
@@ -28,6 +30,8 @@ export default function PlacePhotos({ place, userId, onPhotoAdded }: Props) {
   const [loadError, setLoadError] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  // The photo open full screen, as a position in `photos`; null when closed.
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -107,27 +111,21 @@ export default function PlacePhotos({ place, userId, onPhotoAdded }: Props) {
           No photos yet. Be the first to add one.
         </Text>
       ) : (
-        <ScrollView horizontal contentContainerStyle={styles.photos}>
-          {photos.map((photo) => (
-            <View key={photo.id} style={styles.photo}>
-              <Image
-                accessibilityLabel={`Photo of ${place.name}`}
-                source={{ uri: photo.url }}
-                style={styles.image}
-              />
-              {photo.userId === userId && (
-                <Button
-                  title="Delete"
-                  variant="danger"
-                  accessibilityLabel="Delete your photo"
-                  onPress={() => void removePhoto(photo)}
-                  style={styles.deleteButton}
-                />
-              )}
-            </View>
-          ))}
-        </ScrollView>
+        <PhotoThumbnails
+          photos={photos}
+          placeName={place.name}
+          userId={userId}
+          onOpen={setOpenIndex}
+          onDelete={(photo) => void removePhoto(photo)}
+        />
       )}
+      <PhotoViewer
+        photos={photos}
+        index={openIndex}
+        placeName={place.name}
+        onIndexChange={setOpenIndex}
+        onClose={() => setOpenIndex(null)}
+      />
     </View>
   );
 }
@@ -142,13 +140,4 @@ const styles = StyleSheet.create({
   heading: typography.title,
   message: typography.detail,
   error: { ...typography.detail, color: colors.error },
-  photos: { gap: 8 },
-  photo: { gap: 4 },
-  image: {
-    width: 120,
-    height: 120,
-    borderRadius: 6,
-    backgroundColor: colors.border,
-  },
-  deleteButton: { alignSelf: "flex-start" },
 });
