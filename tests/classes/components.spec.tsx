@@ -42,7 +42,7 @@ beforeEach(() => {
   api.removeClass.mockResolvedValue(undefined);
 });
 
-test("the shared search input filters classes within the selected schedule or catalog", async () => {
+test("the shared search input filters classes and clears when switching between schedule and catalog", async () => {
   api.getClasses.mockResolvedValue([
     { ...catalog, saved: true },
     { ...catalog, id: "2", title: "Other course", courseCode: "TEST 202" },
@@ -51,13 +51,23 @@ test("the shared search input filters classes within the selected schedule or ca
   await render(<ClassListScreen />);
   await screen.findByText("Catalog class");
   expect(screen.queryByText("Other course")).not.toBeOnTheScreen();
+
+  await user.type(screen.getByLabelText("Search classes"), "Catalog");
+  expect(screen.getByLabelText("Search classes")).toHaveDisplayValue("Catalog");
+  // Tapping the already-selected tab should not clear the active search.
+  await user.press(screen.getByRole("tab", { name: "My schedule" }));
+  expect(screen.getByLabelText("Search classes")).toHaveDisplayValue("Catalog");
+
   await user.press(screen.getByRole("tab", { name: "Browse classes" }));
+  expect(screen.getByLabelText("Search classes")).toHaveDisplayValue("");
+  expect(screen.getByText("Other course")).toBeOnTheScreen();
+
   await user.type(screen.getByLabelText("Search classes"), "202");
   expect(screen.getByText("Other course")).toBeOnTheScreen();
   expect(screen.queryByText("Catalog class")).not.toBeOnTheScreen();
+
   await user.press(screen.getByRole("tab", { name: "My schedule" }));
-  expect(screen.getByText("No matching classes.")).toBeOnTheScreen();
-  await user.clear(screen.getByLabelText("Search classes"));
+  expect(screen.getByLabelText("Search classes")).toHaveDisplayValue("");
   expect(screen.getByText("Catalog class")).toBeOnTheScreen();
 });
 
