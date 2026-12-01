@@ -6,9 +6,9 @@ import type { ClassView, Class } from "./types.ts";
 
 type Props = {
   item: Class;
-  view: ClassView;
-  pending: boolean;
-  onPress: () => void;
+  view?: ClassView;
+  pending?: boolean;
+  onPress?: () => void;
 };
 
 export default function ClassCard({ item, view, pending, onPress }: Props) {
@@ -32,7 +32,7 @@ export default function ClassCard({ item, view, pending, onPress }: Props) {
         item.meetings.map((meeting, index) => (
           <View key={index}>
             <Text style={styles.location}>
-              {meeting.location ?? "Location TBA"}
+              {meeting.location || "Location TBA"}
             </Text>
             <Text style={styles.detail}>
               {[meeting.days, meeting.time].filter(Boolean).join(" · ") ||
@@ -43,18 +43,20 @@ export default function ClassCard({ item, view, pending, onPress }: Props) {
       ) : (
         <Text style={styles.detail}>Meeting details TBA</Text>
       )}
-      {removing && item.ownerId && (
+      {onPress && removing && item.ownerId && (
         <Text style={styles.detail}>
           Removing this class deletes its private details.
         </Text>
       )}
-      <Button
-        title={label}
-        variant="secondary"
-        style={styles.action}
-        disabled={saved || pending}
-        onPress={onPress}
-      />
+      {onPress && (
+        <Button
+          title={label}
+          variant="secondary"
+          style={styles.action}
+          disabled={saved || pending}
+          onPress={onPress}
+        />
+      )}
     </View>
   );
 }

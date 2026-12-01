@@ -2,6 +2,9 @@ export type ClassMeeting = {
   days: string | null;
   time: string | null;
   location: string | null;
+  daysOfWeek?: number[] | null;
+  startTime?: string | null;
+  endTime?: string | null;
 };
 
 export type Class = {

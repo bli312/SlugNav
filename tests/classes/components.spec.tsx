@@ -198,6 +198,7 @@ test.each(["catalog", "manual"])(
     api.getClasses.mockResolvedValue([item]);
     const user = userEvent.setup();
     await render(<ClassListScreen />);
+    await user.press(screen.getByRole("tab", { name: "List view" }));
     await user.press(screen.getByRole("button", { name: "Remove" }));
     expect(screen.queryByText(item.title)).not.toBeOnTheScreen();
     expect(api.removeClass).toHaveBeenCalledWith(
@@ -272,6 +273,7 @@ test("creating a manual class with only its name saves it in My schedule and lea
   await user.press(screen.getByRole("button", { name: "Save to my schedule" }));
   expect(await screen.findByText("My own class")).toBeOnTheScreen();
   expect(screen.getByRole("tab", { name: "My schedule" })).toBeSelected();
+  await user.press(screen.getByRole("tab", { name: "List view" }));
   expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
   await user.press(screen.getByRole("tab", { name: "Browse classes" }));
   expect(screen.queryByText("My own class")).not.toBeOnTheScreen();
