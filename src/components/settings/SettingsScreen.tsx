@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Button,
   Platform,
   ScrollView,
   StyleSheet,
@@ -10,6 +9,8 @@ import {
   TextInput,
   View,
 } from "react-native";
+import Button from "../ui/Button";
+import { colors, surfaces, typography } from "../ui/theme";
 import { useReminders } from "@/providers/reminder-provider";
 
 export default function SettingsScreen() {
@@ -20,7 +21,7 @@ export default function SettingsScreen() {
   const [saved, setSaved] = useState(false);
   const edited = useRef(false);
   const native = Platform.OS !== "web";
-  const disabled = !native || loading || !canSave;
+  const disabled = loading || !canSave;
   useEffect(() => {
     if (!settings) {
       edited.current = false;
@@ -60,12 +61,16 @@ export default function SettingsScreen() {
         Notifications
       </Text>
       {!native && (
-        <Text>Class notifications are available on iOS and Android.</Text>
+        <Text style={typography.detail}>
+          You can save reminder preferences here. Notifications are delivered on
+          iOS and Android.
+        </Text>
       )}
       <View style={styles.row}>
-        <Text>Class reminders</Text>
+        <Text style={typography.body}>Class reminders</Text>
         <Switch
           accessibilityLabel="Notifications"
+          trackColor={{ false: colors.border, true: colors.primary }}
           value={enabled}
           disabled={disabled}
           accessibilityState={{ disabled, checked: enabled }}
@@ -76,14 +81,14 @@ export default function SettingsScreen() {
           }}
         />
       </View>
-      <Text>Minutes before class</Text>
+      <Text style={typography.body}>Minutes before class</Text>
       <TextInput
         accessibilityLabel="Minutes before class"
         keyboardType="number-pad"
         value={minutes}
         editable={!disabled}
         accessibilityState={{ disabled }}
-        style={styles.input}
+        style={surfaces.input}
         onChangeText={(value) => {
           edited.current = true;
           setMinutes(value);
@@ -95,20 +100,27 @@ export default function SettingsScreen() {
           {validation}
         </Text>
       )}
-      {loading && native && (
-        <ActivityIndicator accessibilityLabel="Updating notification settings" />
+      {loading && (
+        <ActivityIndicator
+          color={colors.primary}
+          accessibilityLabel="Updating notification settings"
+        />
       )}
       <Button
         title="Save settings"
         disabled={disabled}
         onPress={() => void save()}
       />
-      {saved && <Text accessibilityLiveRegion="polite">Settings saved.</Text>}
-      <Text>
+      {saved && (
+        <Text style={typography.body} accessibilityLiveRegion="polite">
+          Settings saved.
+        </Text>
+      )}
+      <Text style={typography.detail}>
         Preferences apply to your account. Other devices update when you next
         open or return to SlugNav.
       </Text>
-      <Text>
+      <Text style={typography.detail}>
         Reminders repeat weekly, including breaks, until you change your
         schedule or turn them off. Keep your phone on Pacific time for UCSC
         classes. Your phone's notification settings may delay or silence alerts.
@@ -117,19 +129,17 @@ export default function SettingsScreen() {
   );
 }
 const styles = StyleSheet.create({
-  container: { padding: 20, gap: 16, backgroundColor: "#F6F8F5", flexGrow: 1 },
-  title: { fontSize: 22, fontWeight: "700", color: "#174B35" },
+  container: {
+    padding: 16,
+    gap: 16,
+    backgroundColor: colors.background,
+    flexGrow: 1,
+  },
+  title: typography.heading,
   row: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
   },
-  input: {
-    borderWidth: 1,
-    borderColor: "#819487",
-    borderRadius: 8,
-    padding: 12,
-    backgroundColor: "#FFFFFF",
-  },
-  error: { color: "#A12828" },
+  error: { ...typography.detail, color: colors.error },
 });

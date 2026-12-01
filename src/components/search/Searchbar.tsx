@@ -1,5 +1,6 @@
 import React from "react";
-import { TextInput, StyleSheet } from "react-native";
+import { TextInput } from "react-native";
+import { colors, surfaces } from "../ui/theme";
 
 interface SearchbarProps {
   search: string;
@@ -16,7 +17,8 @@ export default function Searchbar({
 }: SearchbarProps) {
   return (
     <TextInput
-      style={styles.searchBar}
+      style={surfaces.input}
+      placeholderTextColor={colors.muted}
       accessibilityLabel={placeholder}
       placeholder={placeholder}
       autoCapitalize="none"
@@ -27,15 +29,3 @@ export default function Searchbar({
     />
   );
 }
-
-const styles = StyleSheet.create({
-  searchBar: {
-    minHeight: 44,
-    borderWidth: 1,
-    borderColor: "#ABB7AE",
-    paddingHorizontal: 10,
-    borderRadius: 6,
-    backgroundColor: "#fff",
-    color: "#1D2E24",
-  },
-});

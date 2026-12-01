@@ -2,18 +2,21 @@ import { useEffect, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 import { getWalkingRoute, type WalkingRoute } from "../../lib/walkingRoute";
 import type { Place } from "../places/places";
-import { useUserLocation } from "../search/NearMe";
+import { useUserLocation } from "../search/useUserLocation";
+
+export type RouteField = "From" | "To";
 
 export default function useRoutePlanner(
   initialDestination: Place | null,
   onRouteChange: (route: WalkingRoute | null) => void,
+  editing: RouteField | null,
+  onEdit: (field: RouteField | null) => void,
 ) {
   const location = useUserLocation(true);
   const currentLocation =
     location.status === "found" ? location.location : null;
   const [from, setFrom] = useState<Place | "current">("current");
   const [destination, setDestination] = useState(initialDestination);
-  const [editing, setEditing] = useState<"From" | "To" | null>(null);
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,15 +34,15 @@ export default function useRoutePlanner(
     };
   }, [onRouteChange]);
 
-  function edit(field: "From" | "To") {
-    setEditing(field);
+  function edit(field: RouteField) {
+    onEdit(field);
     setQuery("");
   }
 
   function select(place: Place | "current") {
     if (editing === "From") setFrom(place);
     else if (place !== "current") setDestination(place);
-    setEditing(null);
+    onEdit(null);
     setQuery("");
     setError(null);
     onRouteChange(null);
@@ -50,7 +53,7 @@ export default function useRoutePlanner(
     if (!start || !destination || pending.current) return;
     pending.current = true;
     setBusy(true);
-    setEditing(null);
+    onEdit(null);
     setError(null);
     onRouteChange(null);
     try {
@@ -76,7 +79,6 @@ export default function useRoutePlanner(
     startLabel,
     destination,
     currentLocation,
-    editing,
     query,
     setQuery,
     busy,

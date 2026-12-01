@@ -258,14 +258,30 @@ test("US-4.2-T-1 AC15 AC16: device failure distinguishes saved settings and Retr
   await waitFor(() => expect(pending.size).toBe(3));
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
 });
-test("US-4.2-T-1 AC17: web explains native-only support and never invokes notification APIs", async () => {
+test("web saves and reloads account preferences without invoking notification APIs", async () => {
   jest.replaceProperty(Platform, "OS", "web");
   await render(<App />);
-  expect(screen.getByText(/available on iOS and Android/i)).toBeOnTheScreen();
-  expect(screen.getByRole("switch", { name: "Notifications" })).toBeDisabled();
-  expect(screen.getByLabelText("Minutes before class")).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Save settings" })).toBeDisabled();
-  await act(async () => {});
+  await ready();
+  expect(screen.getByText(/delivered on iOS and Android/i)).toBeOnTheScreen();
+  expect(screen.getByRole("switch", { name: "Notifications" })).toBeEnabled();
+  expect(screen.getByLabelText("Minutes before class")).toBeEnabled();
+  await toggle(true);
+  await setMinutes("45");
+  await save();
+  expect(screen.getByText("Settings saved.")).toBeOnTheScreen();
+  expect(mockApi.rows.get("alice")).toEqual({
+    user_id: "alice",
+    enabled: true,
+    minutes_before: 45,
+  });
+  await screen.unmount();
+  await render(<App />);
+  await ready();
+  expect(screen.getByRole("switch", { name: "Notifications" })).toBeChecked();
+  expect(screen.getByLabelText("Minutes before class")).toHaveDisplayValue(
+    "45",
+  );
+  expect(pending.size).toBe(0);
   for (const fn of [
     native.getPermissionsAsync,
     native.requestPermissionsAsync,
@@ -274,4 +290,10 @@ test("US-4.2-T-1 AC17: web explains native-only support and never invokes notifi
     native.getAllScheduledNotificationsAsync,
   ])
     expect(fn).not.toHaveBeenCalled();
+  await screen.unmount();
+  jest.replaceProperty(Platform, "OS", "ios");
+  await render(<App />);
+  await ready();
+  expect(pending.size).toBe(3);
+  expect([...pending.values()][0].trigger?.minute).toBe(15);
 });

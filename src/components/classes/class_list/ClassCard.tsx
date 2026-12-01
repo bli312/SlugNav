@@ -1,19 +1,21 @@
 import React from "react";
-import { Button, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import Button from "../../ui/Button";
+import { surfaces, typography } from "../../ui/theme";
 import type { ClassView, Class } from "./types.ts";
 
 type Props = {
   item: Class;
   view: ClassView;
-  pendingId: string | null;
+  pending: boolean;
   onPress: () => void;
 };
 
-export default function ClassCard({ item, view, pendingId, onPress }: Props) {
+export default function ClassCard({ item, view, pending, onPress }: Props) {
   const removing = view === "schedule";
   const saved = !removing && item.saved;
   let label = removing ? "Remove" : "Save";
-  if (pendingId === item.id) label = removing ? "Removing…" : "Saving…";
+  if (pending) label = removing ? "Removing…" : "Saving…";
   if (saved) label = "Saved";
 
   return (
@@ -48,8 +50,9 @@ export default function ClassCard({ item, view, pendingId, onPress }: Props) {
       )}
       <Button
         title={label}
-        color="#174B35"
-        disabled={saved || pendingId !== null}
+        variant="secondary"
+        style={styles.action}
+        disabled={saved || pending}
         onPress={onPress}
       />
     </View>
@@ -57,15 +60,10 @@ export default function ClassCard({ item, view, pendingId, onPress }: Props) {
 }
 
 const styles = StyleSheet.create({
-  card: {
-    padding: 16,
-    borderRadius: 8,
-    backgroundColor: "#fff",
-    borderWidth: 1,
-    borderColor: "#ddd",
-  },
-  courseCode: { fontSize: 18, fontWeight: "600", color: "#1D2E24" },
-  title: { fontSize: 15, marginTop: 2, color: "#1D2E24" },
-  location: { fontSize: 15, marginTop: 8, fontWeight: "500", color: "#1D2E24" },
-  detail: { fontSize: 14, marginTop: 2, color: "#526259" },
+  card: surfaces.card,
+  courseCode: typography.title,
+  title: { ...typography.body, marginTop: 2 },
+  location: { ...typography.body, marginTop: 8, fontWeight: "600" },
+  detail: { ...typography.detail, marginTop: 2 },
+  action: { alignSelf: "flex-start", marginTop: 12 },
 });

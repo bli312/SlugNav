@@ -1,5 +1,7 @@
 import React, { useRef, useState } from "react";
-import { Button, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import Button from "../../ui/Button";
+import { colors, typography } from "../../ui/theme";
 import ManualClassFields from "./ManualClassFields";
 import { emptyManualClass } from "./manualClass";
 import type { ManualClassDraft } from "./types.ts";
@@ -57,13 +59,12 @@ export default function ManualClassForm({ onSave, onCancel }: Props) {
       )}
       <Button
         title={busy ? "Saving…" : "Save to my schedule"}
-        color="#174B35"
         disabled={busy}
         onPress={() => void submit()}
       />
       <Button
         title="Cancel"
-        color="#174B35"
+        variant="secondary"
         disabled={busy}
         onPress={onCancel}
       />
@@ -72,7 +73,7 @@ export default function ManualClassForm({ onSave, onCancel }: Props) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F6F8F5" },
+  screen: { flex: 1, backgroundColor: colors.background },
   form: {
     padding: 16,
     paddingBottom: 32,
@@ -82,7 +83,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
   },
   intro: { gap: 8 },
-  heading: { color: "#1D2E24", fontSize: 22, fontWeight: "700" },
-  hint: { color: "#526259", fontSize: 14, lineHeight: 21 },
-  error: { color: "#A12828", fontSize: 15, lineHeight: 22 },
+  heading: typography.heading,
+  hint: typography.detail,
+  error: { ...typography.body, color: colors.error },
 });

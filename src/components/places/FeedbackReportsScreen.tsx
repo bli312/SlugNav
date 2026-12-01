@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,6 +19,10 @@ import {
   type UserVoteSubmission,
 } from "./feedback";
 import { placeTypes } from "./places";
+import { colors, surfaces, typography } from "../ui/theme";
+import Tabs from "../ui/Tabs";
+import Button from "../ui/Button";
+import EmptyState from "../ui/EmptyState";
 
 type Tab = "comments" | "votes" | "reports";
 
@@ -104,19 +107,17 @@ export default function FeedbackReportsScreen() {
 
   if (!userId) {
     return (
-      <View style={styles.centered}>
-        <Text style={styles.emptyTitle}>Sign in Required</Text>
-        <Text style={styles.emptySubtitle}>
-          Please sign in to view your submitted feedback and reports.
-        </Text>
-      </View>
+      <EmptyState
+        title="Sign in Required"
+        description="Please sign in to view your submitted feedback and reports."
+      />
     );
   }
 
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color="#174B35" />
+        <ActivityIndicator color={colors.primary} />
         <Text style={styles.loadingText}>Loading your submissions…</Text>
       </View>
     );
@@ -128,59 +129,15 @@ export default function FeedbackReportsScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Tabs */}
-      <View style={styles.tabsRow}>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityLabel={`Comments (${commentsCount})`}
-          accessibilityState={{ selected: activeTab === "comments" }}
-          onPress={() => setActiveTab("comments")}
-          style={[styles.tab, activeTab === "comments" && styles.tabActive]}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              activeTab === "comments" && styles.tabTextActive,
-            ]}
-          >
-            💬 Comments ({commentsCount})
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityLabel={`Votes & Likes (${votesCount})`}
-          accessibilityState={{ selected: activeTab === "votes" }}
-          onPress={() => setActiveTab("votes")}
-          style={[styles.tab, activeTab === "votes" && styles.tabActive]}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              activeTab === "votes" && styles.tabTextActive,
-            ]}
-          >
-            🗳️ Votes & Likes ({votesCount})
-          </Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityLabel={`Reports (${reportsCount})`}
-          accessibilityState={{ selected: activeTab === "reports" }}
-          onPress={() => setActiveTab("reports")}
-          style={[styles.tab, activeTab === "reports" && styles.tabActive]}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              activeTab === "reports" && styles.tabTextActive,
-            ]}
-          >
-            🚩 Reports ({reportsCount})
-          </Text>
-        </Pressable>
-      </View>
+      <Tabs
+        options={[
+          { value: "comments", label: `Comments (${commentsCount})` },
+          { value: "votes", label: `Votes & Likes (${votesCount})` },
+          { value: "reports", label: `Reports (${reportsCount})` },
+        ]}
+        value={activeTab}
+        onChange={setActiveTab}
+      />
 
       {error && (
         <Text accessibilityRole="alert" style={styles.errorText}>
@@ -218,6 +175,37 @@ export default function FeedbackReportsScreen() {
   );
 }
 
+function SubmissionCard({
+  item,
+  date,
+  action,
+  children,
+}: {
+  item: { placeName: string; placeType: string };
+  date: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.card}>
+      <View style={styles.cardHeader}>
+        <View style={styles.cardTitleGroup}>
+          <Text style={typography.title}>{item.placeName}</Text>
+          <Text style={typography.detail}>
+            {placeTypes[item.placeType as keyof typeof placeTypes] ??
+              item.placeType}
+          </Text>
+        </View>
+        {action}
+      </View>
+      {children}
+      <Text style={typography.detail}>
+        {new Date(date).toLocaleDateString()}
+      </Text>
+    </View>
+  );
+}
+
 function CommentsList({
   comments,
   onDelete,
@@ -225,43 +213,31 @@ function CommentsList({
   comments: UserCommentSubmission[];
   onDelete: (id: number) => void;
 }) {
-  if (comments.length === 0) {
+  if (!comments.length)
     return (
-      <View style={styles.emptyContainer}>
-        <Text style={styles.emptyTitle}>No comments yet</Text>
-        <Text style={styles.emptySubtitle}>
-          Comments you post on classrooms or amenities will appear here.
-        </Text>
-      </View>
+      <EmptyState
+        title="No comments yet"
+        description="Comments you post on classrooms or amenities will appear here."
+      />
     );
-  }
-
   return (
     <View style={styles.list}>
       {comments.map((item) => (
-        <View key={item.id} style={styles.card}>
-          <View style={styles.cardHeader}>
-            <View style={styles.cardTitleGroup}>
-              <Text style={styles.cardTitle}>{item.placeName}</Text>
-              <Text style={styles.placeBadge}>
-                {placeTypes[item.placeType as keyof typeof placeTypes] ??
-                  item.placeType}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Delete comment on ${item.placeName}`}
+        <SubmissionCard
+          key={item.id}
+          item={item}
+          date={item.createdAt}
+          action={
+            <Button
+              title="Delete"
+              variant="danger"
+              accessibilityLabel={"Delete comment on " + item.placeName}
               onPress={() => onDelete(item.id)}
-              style={styles.deleteButton}
-            >
-              <Text style={styles.deleteButtonText}>Delete</Text>
-            </Pressable>
-          </View>
-          <Text style={styles.commentBody}>{item.content}</Text>
-          <Text style={styles.dateText}>
-            {new Date(item.createdAt).toLocaleDateString()}
-          </Text>
-        </View>
+            />
+          }
+        >
+          <Text style={typography.body}>{item.content}</Text>
+        </SubmissionCard>
       ))}
     </View>
   );
@@ -274,63 +250,44 @@ function VotesList({
   votes: UserVoteSubmission[];
   onDelete: (vote: UserVoteSubmission) => void;
 }) {
-  if (votes.length === 0) {
+  if (!votes.length)
     return (
-      <View style={styles.emptyContainer}>
-        <Text style={styles.emptyTitle}>No votes or likes yet</Text>
-        <Text style={styles.emptySubtitle}>
-          Places you like or vote on will appear here.
-        </Text>
-      </View>
+      <EmptyState
+        title="No votes or likes yet"
+        description="Places you like or vote on will appear here."
+      />
     );
-  }
-
   return (
     <View style={styles.list}>
       {votes.map((item) => {
         const isLike = item.optionKey === "like";
         return (
-          <View
-            key={`${item.placeId}-${item.optionKey}`}
-            style={[styles.card, isLike && styles.likeCard]}
-          >
-            <View style={styles.cardHeader}>
-              <View style={styles.cardTitleGroup}>
-                <Text style={styles.cardTitle}>{item.placeName}</Text>
-                <Text style={styles.placeBadge}>
-                  {placeTypes[item.placeType as keyof typeof placeTypes] ??
-                    item.placeType}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
+          <SubmissionCard
+            key={item.placeId + "-" + item.optionKey}
+            item={item}
+            date={item.updatedAt}
+            action={
+              <Button
+                title={isLike ? "Unlike" : "Remove"}
+                variant="danger"
                 accessibilityLabel={
                   isLike
-                    ? `Unlike ${item.placeName}`
-                    : `Remove vote for ${item.optionKey} on ${item.placeName}`
+                    ? "Unlike " + item.placeName
+                    : "Remove vote for " +
+                      item.optionKey +
+                      " on " +
+                      item.placeName
                 }
                 onPress={() => onDelete(item)}
-                style={styles.deleteButton}
-              >
-                <Text style={styles.deleteButtonText}>
-                  {isLike ? "Unlike" : "Remove"}
-                </Text>
-              </Pressable>
-            </View>
-            <View style={styles.voteRow}>
-              {isLike ? (
-                <Text style={styles.likeTag}>❤️ Liked this location</Text>
-              ) : (
-                <Text style={styles.voteTag}>
-                  {item.optionKey}:{" "}
-                  <Text style={styles.voteChoice}>{item.choice}</Text>
-                </Text>
-              )}
-            </View>
-            <Text style={styles.dateText}>
-              {new Date(item.updatedAt).toLocaleDateString()}
+              />
+            }
+          >
+            <Text style={typography.body}>
+              {isLike
+                ? "Liked this location"
+                : item.optionKey + ": " + item.choice}
             </Text>
-          </View>
+          </SubmissionCard>
         );
       })}
     </View>
@@ -338,94 +295,44 @@ function VotesList({
 }
 
 function ReportsList({ reports }: { reports: UserReportSubmission[] }) {
-  if (reports.length === 0) {
+  if (!reports.length)
     return (
-      <View style={styles.emptyContainer}>
-        <Text style={styles.emptyTitle}>No reports submitted</Text>
-        <Text style={styles.emptySubtitle}>
-          Reports you submit for place review will appear here.
-        </Text>
-      </View>
+      <EmptyState
+        title="No reports submitted"
+        description="Reports you submit for place review will appear here."
+      />
     );
-  }
-
   return (
     <View style={styles.list}>
       {reports.map((item) => (
-        <View key={item.id} style={styles.card}>
-          <View style={styles.cardHeader}>
-            <View style={styles.cardTitleGroup}>
-              <Text style={styles.cardTitle}>{item.placeName}</Text>
-              <Text style={styles.placeBadge}>
-                {placeTypes[item.placeType as keyof typeof placeTypes] ??
-                  item.placeType}
-              </Text>
-            </View>
-            <View style={styles.statusBadge}>
-              <Text style={styles.statusBadgeText}>Under Review</Text>
-            </View>
-          </View>
-          <Text style={styles.reportReason}>
-            Reason:{" "}
-            <Text style={styles.boldText}>
-              {reportReasons[item.reason] ?? item.reason}
-            </Text>
+        <SubmissionCard
+          key={item.id}
+          item={item}
+          date={item.createdAt}
+          action={<Text style={typography.detail}>Under Review</Text>}
+        >
+          <Text style={typography.body}>
+            Reason: {reportReasons[item.reason] ?? item.reason}
           </Text>
           {Boolean(item.details) && (
-            <Text style={styles.reportDetails}>“{item.details}”</Text>
+            <Text style={typography.detail}>{item.details}</Text>
           )}
-          <Text style={styles.dateText}>
-            Submitted on {new Date(item.createdAt).toLocaleDateString()}
-          </Text>
-        </View>
+        </SubmissionCard>
       ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F6F8F5" },
-  tabsRow: {
-    flexDirection: "row",
-    backgroundColor: "#FFFFFF",
-    borderBottomWidth: 1,
-    borderBottomColor: "#E2E8E4",
-    paddingHorizontal: 8,
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: 12,
-    alignItems: "center",
-    borderBottomWidth: 3,
-    borderBottomColor: "transparent",
-  },
-  tabActive: {
-    borderBottomColor: "#174B35",
-  },
-  tabText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#526259",
-  },
-  tabTextActive: {
-    color: "#174B35",
-  },
+  container: { flex: 1, backgroundColor: colors.background },
   scrollContent: {
     padding: 16,
     flexGrow: 1,
   },
   list: { gap: 12 },
   card: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#D7DFD8",
-    padding: 14,
+    ...surfaces.card,
     gap: 8,
-  },
-  likeCard: {
-    borderColor: "#F7D6DE",
-    backgroundColor: "#FCF6F8",
   },
   cardHeader: {
     flexDirection: "row",
@@ -433,68 +340,17 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
   },
   cardTitleGroup: { flex: 1, marginRight: 8 },
-  cardTitle: { fontSize: 16, fontWeight: "700", color: "#1D2E24" },
-  placeBadge: {
-    fontSize: 12,
-    color: "#526259",
-    marginTop: 2,
-  },
-  deleteButton: {
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 4,
-    backgroundColor: "#FDF0F0",
-  },
-  deleteButtonText: { color: "#A12828", fontSize: 12, fontWeight: "600" },
-  commentBody: { fontSize: 14, color: "#1D2E24", lineHeight: 20 },
-  dateText: { fontSize: 12, color: "#8B9890" },
-  voteRow: { flexDirection: "row", alignItems: "center" },
-  likeTag: { fontSize: 14, fontWeight: "600", color: "#E0245E" },
-  voteTag: {
-    fontSize: 13,
-    color: "#1D2E24",
-    backgroundColor: "#EFF4F0",
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    borderRadius: 4,
-    alignSelf: "flex-start",
-  },
-  voteChoice: { fontWeight: "700", color: "#174B35" },
-  reportReason: { fontSize: 14, color: "#1D2E24" },
-  boldText: { fontWeight: "700" },
-  reportDetails: {
-    fontSize: 13,
-    color: "#526259",
-    fontStyle: "italic",
-    backgroundColor: "#F9FAF9",
-    padding: 8,
-    borderRadius: 4,
-  },
-  statusBadge: {
-    backgroundColor: "#FFF4E5",
-    paddingVertical: 3,
-    paddingHorizontal: 8,
-    borderRadius: 4,
-  },
-  statusBadgeText: { color: "#B76E00", fontSize: 11, fontWeight: "600" },
-  emptyContainer: {
-    padding: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  emptyTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#1D2E24",
-    marginBottom: 6,
-  },
-  emptySubtitle: { fontSize: 14, color: "#526259", textAlign: "center" },
   centered: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
   },
-  loadingText: { marginTop: 12, color: "#526259", fontSize: 14 },
-  errorText: { color: "#A12828", padding: 12, textAlign: "center" },
+  loadingText: { ...typography.detail, marginTop: 12 },
+  errorText: {
+    ...typography.detail,
+    color: colors.error,
+    padding: 12,
+    textAlign: "center",
+  },
 });

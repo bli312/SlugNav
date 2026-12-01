@@ -23,7 +23,6 @@ export function searchResults(
   categories: SearchCategory[],
 ): SearchResult[] {
   const query = search.trim().toLowerCase();
-  if (!query) return [];
   const classResults = categories.includes("classes")
     ? classes
         .filter((item) => matchesClass(item, query))

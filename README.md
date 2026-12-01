@@ -119,17 +119,19 @@ to Supabase once. It adds owner-only notification preferences; the matching
 [rollback](supabase/rollbacks/20261124000000_notification_preferences.rollback.sql)
 removes that table and its saved preferences. No Edge Function or server job is needed.
 
-On iOS or Android, open **Settings** from the home screen. Reminders start off,
-with a 30-minute lead time; changes apply with **Save settings**. Enabling asks
-for OS notification permission when needed. Preferences belong to the account;
-each device applies changes on login or when returning to the app. Loading and
-saving preferences requires a connection, but registered weekly reminders do not.
+Open **Settings** from the home screen on web, iOS, or Android. Reminders start
+off, with a 30-minute lead time; **Save settings** updates your account preferences.
+Phones apply changes on login or when returning to the app. Enabling on a phone
+asks for notification permission when needed; denying permission still saves
+the preference, but that phone cannot deliver reminders until permission is
+allowed. Loading and saving preferences requires a connection, but registered
+weekly reminders do not.
 
 Each meeting weekday has one repeating notification. Rules continue through
 breaks until the schedule/settings change or the account signs out on that device.
 Times follow the phone's local time zone, so use Pacific time for UCSC classes.
 Other devices keep their old rules until their next successful app check. Web
-shows an explanation with disabled notification controls.
+can edit preferences but does not deliver notifications.
 
 Before release, test an installed build on both iOS and Android: save a class
 with a reminder a few minutes away, verify delivery with the app closed, verify
@@ -192,10 +194,15 @@ target. Changes with no added or modified measured source lines pass the check.
   type, like locations, leave comments, and submit reports for review. In the top
   navigation bar, **Feedback and Report** allows students to view and manage their
   submitted comments, votes/likes, and reports.
-- Home search reads classes and places from Supabase. Select the categories to
-  include and type to search; an empty search shows no results. Tap a
-  place to show its map pin. Classes show their saved meeting/location text;
-  linking those locations to map coordinates is separate work.
+- Home and route searches share full-screen results and the same **Filters**.
+  Focus search to browse or type to narrow the results. Category and distance
+  filters apply together to results: **All places** has no distance
+  limit; **Near me** includes mapped places within 1,000 ft in a straight line
+  and requires location access. Classes show their saved meeting/location text
+  and are excluded from Near me until they have map coordinates. Tap a place
+  to show its map pin or choose it as a route endpoint. The map shows the selected
+  place, your location when enabled, and any active route. Browsing or changing
+  filters keeps the selected place until you choose another one.
 
 `npm audit` currently reports upstream Expo dependency advisories. Review them
 before releases; `npm audit fix --force` can break Expo SDK compatibility.
