@@ -5,4 +5,5 @@ export default interface Marker {
   longitude: number;
   popup?: LeafletPopup;
   openPopup?: boolean;
+  variant?: "default" | "reported";
 }

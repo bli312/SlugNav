@@ -1,14 +1,19 @@
 import React, { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import Button from "../ui/Button";
-import { colors, typography } from "../ui/theme";
+import Choice from "../ui/Choice";
+import { colors, surfaces, typography } from "../ui/theme";
 import * as ImagePicker from "expo-image-picker";
 
 import { getSupabase } from "@/lib/supabase";
 import {
   deletePlacePhoto,
   getPlacePhotos,
+  getUserReportedPhotoIds,
+  photoReportReasons,
+  submitPhotoReport,
   uploadPlacePhoto,
+  type PhotoReportReason,
   type PlacePhoto,
 } from "./photos";
 import type { Place } from "./places";
@@ -38,14 +43,33 @@ export default function PlacePhotos({
   const [actionError, setActionError] = useState<string | null>(null);
   // The photo open full screen, as a position in `photos`; null when closed.
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [reportedPhotoIds, setReportedPhotoIds] = useState<number[]>([]);
+  const [reportingPhoto, setReportingPhoto] = useState<PlacePhoto | null>(null);
+  const [reportReason, setReportReason] =
+    useState<PhotoReportReason>("inappropriate");
+  const [reportDetails, setReportDetails] = useState("");
+  const [submittingReport, setSubmittingReport] = useState(false);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setLoadError(false);
-    getPlacePhotos(getSupabase(), place.id)
-      .then((result) => {
-        if (active) setPhotos(result);
+    setReportingPhoto(null);
+    const client = getSupabase();
+    getPlacePhotos(client, place.id)
+      .then(async (result) => {
+        if (!active) return;
+        setPhotos(result);
+        if (userId && result.length > 0 && typeof getUserReportedPhotoIds === "function") {
+          const ids = await getUserReportedPhotoIds(
+            client,
+            userId,
+            result.map((p) => p.id),
+          );
+          if (active) setReportedPhotoIds(ids);
+        } else if (active) {
+          setReportedPhotoIds([]);
+        }
       })
       .catch(() => {
         if (active) setLoadError(true);
@@ -56,7 +80,7 @@ export default function PlacePhotos({
     return () => {
       active = false;
     };
-  }, [place.id]);
+  }, [place.id, userId]);
 
   async function addPhoto() {
     setActionError(null);
@@ -93,6 +117,29 @@ export default function PlacePhotos({
     }
   }
 
+  async function handleSubmitPhotoReport() {
+    if (!reportingPhoto || submittingReport) return;
+    setActionError(null);
+    setSubmittingReport(true);
+    try {
+      await submitPhotoReport(
+        getSupabase(),
+        reportingPhoto.id,
+        reportReason,
+        reportDetails,
+      );
+      setReportedPhotoIds((prev) => [...prev, reportingPhoto.id]);
+      setReportingPhoto(null);
+      setReportDetails("");
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : "Could not report photo.",
+      );
+    } finally {
+      setSubmittingReport(false);
+    }
+  }
+
   return (
     <View style={styles.section}>
       <View style={styles.header}>
@@ -125,9 +172,56 @@ export default function PlacePhotos({
           placeName={place.name}
           userId={userId}
           currentUserName={currentUserName}
+          reportedPhotoIds={reportedPhotoIds}
           onOpen={setOpenIndex}
           onDelete={(photo) => void removePhoto(photo)}
+          onReport={
+            userId
+              ? (photo) => {
+                  setReportingPhoto(photo);
+                  setReportReason("inappropriate");
+                  setReportDetails("");
+                }
+              : undefined
+          }
         />
+      )}
+      {reportingPhoto && (
+        <View style={styles.reportForm}>
+          <Text style={styles.heading}>Report photo</Text>
+          <View style={styles.reasonsList}>
+            {Object.entries(photoReportReasons).map(([rKey, rLabel]) => (
+              <Choice
+                key={rKey}
+                role="radio"
+                label={rLabel}
+                checked={reportReason === rKey}
+                onPress={() => setReportReason(rKey as PhotoReportReason)}
+              />
+            ))}
+          </View>
+          <TextInput
+            accessibilityLabel="Photo report details"
+            placeholder="Additional details (optional)..."
+            value={reportDetails}
+            onChangeText={setReportDetails}
+            style={surfaces.input}
+          />
+          <View style={styles.reportActions}>
+            <Button
+              title={submittingReport ? "Submitting…" : "Submit photo report"}
+              accessibilityLabel="Submit photo report"
+              disabled={submittingReport}
+              onPress={() => void handleSubmitPhotoReport()}
+            />
+            <Button
+              title="Cancel"
+              variant="secondary"
+              accessibilityLabel="Cancel photo report"
+              onPress={() => setReportingPhoto(null)}
+            />
+          </View>
+        </View>
       )}
       <PhotoViewer
         photos={photos}
@@ -150,4 +244,12 @@ const styles = StyleSheet.create({
   heading: typography.title,
   message: typography.detail,
   error: { ...typography.detail, color: colors.error },
+  reportForm: {
+    backgroundColor: colors.background,
+    padding: 12,
+    borderRadius: 8,
+    gap: 8,
+  },
+  reasonsList: { gap: 6 },
+  reportActions: { flexDirection: "row", gap: 8, justifyContent: "flex-end" },
 });

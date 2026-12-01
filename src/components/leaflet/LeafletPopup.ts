@@ -37,11 +37,15 @@ function isWebUrl(value: string): boolean {
   }
 }
 
+function formatPopupText(value: string): string {
+  return escapeHtml(value).replace(/\n/g, "<br>");
+}
+
 export function loadPopup(popup: LeafletPopup): string {
   const popupHTML = `
     <div>
       <b>${popup.title ? `${escapeHtml(popup.title)}<br>` : "UNKNOWN CLASSROOM"}</b>
-      ${popup.text ? `${escapeHtml(popup.text)}<br>` : ``}
+      ${popup.text ? `${formatPopupText(popup.text)}<br>` : ``}
       ${
         popup.image && isWebUrl(popup.image)
           ? `<img src="${escapeHtml(popup.image)}" style="max-width: 200px;" />`
