@@ -2,8 +2,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   getAnonymousSlug,
   getDisplayNamesMap,
+  type ThreadMessage,
 } from "../leaderboard/leaderboard.ts";
-import type { PlaceType } from "./places.ts";
+import {
+  reportReasons,
+  type PlaceType,
+  type ReportReason,
+} from "./places.ts";
+
+export { reportReasons, type ReportReason };
 
 export interface VoteChoice {
   value: string;
@@ -91,16 +98,6 @@ export const placeVoteDefinitions: Record<PlaceType, VoteOptionDefinition[]> = {
     },
   ],
 };
-
-export const reportReasons = {
-  inaccurate: "Inaccurate location or details",
-  inappropriate: "Inappropriate or offensive content",
-  duplicate: "Duplicate place",
-  closed: "Closed or removed",
-  other: "Other issue",
-} as const;
-
-export type ReportReason = keyof typeof reportReasons;
 
 export const commentReportReasons = {
   spam: "Meaningless or spam comment",
@@ -199,11 +196,15 @@ async function fetchUserReportedCommentIds(
     return [];
   }
   try {
-    const { data, error } = await client
+    const query = client
       .from("comment_reports")
       .select("comment_id")
       .eq("user_id", userId)
       .in("comment_id", commentIds);
+    const { data, error } =
+      typeof (query as unknown as { is?: unknown }).is === "function"
+        ? await query.is("closed_at", null)
+        : await query;
     if (error || !Array.isArray(data)) return [];
     return data.map((row: { comment_id: number }) => Number(row.comment_id));
   } catch {
@@ -230,12 +231,16 @@ export async function getPlaceFeedback(
       .eq("place_id", placeId),
     rpcCommentsPromise,
     userId
-      ? client
-          .from("place_reports")
-          .select("id")
-          .eq("place_id", placeId)
-          .eq("user_id", userId)
-          .maybeSingle()
+      ? (() => {
+          const q = client
+            .from("place_reports")
+            .select("id")
+            .eq("place_id", placeId)
+            .eq("user_id", userId);
+          return typeof (q as unknown as { is?: unknown }).is === "function"
+            ? q.is("closed_at", null).maybeSingle()
+            : q.maybeSingle();
+        })()
       : Promise.resolve({ data: null, error: null }),
   ]);
 
@@ -330,7 +335,6 @@ export async function postComment(
   client: SupabaseClient,
   placeId: number,
   content: string,
-  parentId?: number | null,
 ): Promise<PlaceComment> {
   const text = content.trim();
   if (!text) throw new Error("Comment cannot be empty.");
@@ -341,9 +345,8 @@ export async function postComment(
     .insert({
       place_id: placeId,
       content: text,
-      ...(parentId != null ? { parent_id: parentId } : {}),
     })
-    .select("id, place_id, user_id, content, created_at, parent_id")
+    .select("id, place_id, user_id, content, created_at")
     .single();
 
   if (error) throw new Error("Could not post comment.");
@@ -353,10 +356,6 @@ export async function postComment(
     userId: data.user_id,
     content: data.content,
     createdAt: data.created_at,
-    parentId: data.parent_id ?? null,
-    deletedAt: null,
-    deletedReason: null,
-    parentDeleted: false,
   };
 }
 
@@ -473,7 +472,10 @@ export interface UserReportSubmission {
   reason: string;
   details: string | null;
   status?: ReportStatus;
+  moderationReply?: string | null;
   reviewedAt?: string | null;
+  closedAt?: string | null;
+  messages?: ThreadMessage[];
   createdAt: string;
 }
 
@@ -503,7 +505,7 @@ export async function getUserSubmissions(
     client
       .from("place_reports")
       .select(
-        "id, place_id, reason, details, status, reviewed_at, created_at, places(id, name, type)",
+        "id, place_id, reason, details, status, moderation_reply, reviewed_at, closed_at, created_at, places(id, name, type)",
       )
       .eq("user_id", userId)
       .order("created_at", { ascending: false }),
@@ -518,14 +520,14 @@ export async function getUserSubmissions(
       client
         .from("comment_reports")
         .select(
-          "id, comment_id, reason, details, status, reviewed_at, created_at, place_comments(id, content, place_id, places(id, name, type))",
+          "id, comment_id, reason, details, status, moderation_reply, reviewed_at, closed_at, created_at, place_comments(id, content, place_id, places(id, name, type))",
         )
         .eq("user_id", userId)
         .order("created_at", { ascending: false }),
       client
         .from("photo_reports")
         .select(
-          "id, photo_id, reason, details, status, reviewed_at, created_at, place_photos(id, place_id, places(id, name, type))",
+          "id, photo_id, reason, details, status, moderation_reply, reviewed_at, closed_at, created_at, place_photos(id, place_id, places(id, name, type))",
         )
         .eq("user_id", userId)
         .order("created_at", { ascending: false }),
@@ -564,28 +566,32 @@ export async function getUserSubmissions(
     };
   });
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const comments: UserCommentSubmission[] = (commentsRes.data ?? []).map((row: any) => {
-    const place = Array.isArray(row.places) ? row.places[0] : row.places;
-    return {
-      id: row.id,
-      placeId: row.place_id,
-      placeName: place?.name ?? `Place #${row.place_id}`,
-      placeType: place?.type ?? "other",
-      content: row.content,
-      createdAt: row.created_at,
-      parentId: row.parent_id ?? null,
-      deletedAt: row.deleted_at ?? null,
-      deletedReason: row.deleted_reason ?? null,
-    };
-  });
+  const comments: UserCommentSubmission[] = (commentsRes.data ?? [])
+    // Keep active comments/replies (and moderated ones so users can see why they lost points); hide author-deleted ones.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    .filter((row: any) => row.deleted_reason !== "author_deleted")
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    .map((row: any) => {
+      const place = Array.isArray(row.places) ? row.places[0] : row.places;
+      return {
+        id: row.id,
+        placeId: row.place_id,
+        placeName: place?.name ?? `Place #${row.place_id}`,
+        placeType: place?.type ?? "other",
+        content: row.content,
+        createdAt: row.created_at,
+        parentId: row.parent_id ?? null,
+        deletedAt: row.deleted_at ?? null,
+        deletedReason: row.deleted_reason ?? null,
+      };
+    });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const placeReportItems: UserReportSubmission[] = (reportsRes.data ?? []).map((row: any) => {
     const place = Array.isArray(row.places) ? row.places[0] : row.places;
     return {
       id: row.id,
-      rawId: row.id,
+      rawId: Number(row.id),
       placeId: row.place_id,
       placeName: place?.name ?? `Place #${row.place_id}`,
       placeType: place?.type ?? "other",
@@ -593,7 +599,9 @@ export async function getUserSubmissions(
       reason: row.reason,
       details: row.details,
       status: row.status ?? "pending",
+      moderationReply: row.moderation_reply ?? null,
       reviewedAt: row.reviewed_at ?? null,
+      closedAt: row.closed_at ?? null,
       createdAt: row.created_at,
     };
   });
@@ -617,7 +625,9 @@ export async function getUserSubmissions(
       reason: row.reason,
       details: row.details,
       status: row.status ?? "pending",
+      moderationReply: row.moderation_reply ?? null,
       reviewedAt: row.reviewed_at ?? null,
+      closedAt: row.closed_at ?? null,
       createdAt: row.created_at,
     };
   });
@@ -641,7 +651,9 @@ export async function getUserSubmissions(
       reason: row.reason,
       details: row.details,
       status: row.status ?? "pending",
+      moderationReply: row.moderation_reply ?? null,
       reviewedAt: row.reviewed_at ?? null,
+      closedAt: row.closed_at ?? null,
       createdAt: row.created_at,
     };
   });
@@ -654,5 +666,63 @@ export async function getUserSubmissions(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
 
+  if (reports.length > 0 && typeof client?.from === "function") {
+    try {
+      const rawIds = reports
+        .map((r) => r.rawId ?? r.id)
+        .filter((n) => Number.isFinite(n));
+      if (rawIds.length > 0) {
+        const { data: msgRows } = await client
+          .from("report_messages")
+          .select(
+            "id, report_type, report_id, sender_role, sender_label, body, created_at",
+          )
+          .in("report_id", rawIds)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true });
+        if (Array.isArray(msgRows)) {
+          const grouped = new Map<string, ThreadMessage[]>();
+          for (const m of msgRows as Record<string, unknown>[]) {
+            const key = `${String(m.report_type)}-${Number(m.report_id)}`;
+            const list = grouped.get(key) ?? [];
+            list.push({
+              id: Number(m.id),
+              senderRole: String(m.sender_role ?? "user"),
+              senderLabel: String(m.sender_label ?? ""),
+              body: String(m.body ?? ""),
+              createdAt: String(m.created_at ?? ""),
+            });
+            grouped.set(key, list);
+          }
+          for (const r of reports) {
+            const key = `${r.targetType ?? "place"}-${r.rawId ?? r.id}`;
+            r.messages = grouped.get(key);
+          }
+        }
+      }
+    } catch {
+      // Fallback cleanly when mocked.
+    }
+  }
+
   return { votes, comments, reports };
+}
+
+export async function replyToReport(
+  client: SupabaseClient,
+  reportType: "place" | "comment" | "photo",
+  reportId: number,
+  rawBody: string,
+): Promise<void> {
+  const body = rawBody.trim();
+  if (!body) throw new Error("Reply cannot be empty.");
+  if (body.length > 500) {
+    throw new Error("Reply must be 500 characters or fewer.");
+  }
+  const { error } = await client.rpc("reply_to_report", {
+    p_report_type: reportType,
+    p_report_id: reportId,
+    p_body: body,
+  });
+  if (error) throw new Error(error.message || "Could not send reply.");
 }

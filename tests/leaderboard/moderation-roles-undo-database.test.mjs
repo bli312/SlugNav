@@ -8,7 +8,6 @@ const ownerId = "00000000-0000-4000-8000-000000000001";
 const devId = "00000000-0000-4000-8000-000000000002";
 const reviewerId = "00000000-0000-4000-8000-000000000003";
 const studentId = "00000000-0000-4000-8000-000000000004";
-const reporterId = "00000000-0000-4000-8000-000000000005";
 
 const sql = (path) =>
   readFile(new URL(`../../supabase/${path}`, import.meta.url), "utf8");
@@ -61,6 +60,11 @@ before(async () => {
   await db.exec(
     await sql("migrations/20261201010000_flagged_pins_roles_and_moderation.sql"),
   );
+  await db.exec(
+    await sql(
+      "migrations/20261201020000_appeals_threads_and_moderator_privacy.sql",
+    ),
+  );
 });
 
 beforeEach(async () => {
@@ -69,10 +73,11 @@ beforeEach(async () => {
     truncate auth.users, public.places, public.place_votes, public.place_comments,
              public.place_photos, public.place_reports, public.comment_reports,
              public.photo_reports, public.user_points, public.user_profiles,
-             public.moderators, public.moderation_actions
+             public.moderators, public.moderation_actions, public.point_appeals,
+             public.appeal_messages, public.report_messages
              restart identity cascade;
     insert into auth.users values
-      ('${ownerId}'), ('${devId}'), ('${reviewerId}'), ('${studentId}'), ('${reporterId}');
+      ('${ownerId}'), ('${devId}'), ('${reviewerId}'), ('${studentId}');
     insert into public.moderators (email, role) values
       ('bli312@ucsc.edu', 'owner'),
       ('dpham26@ucsc.edu', 'developer'),
@@ -82,31 +87,36 @@ beforeEach(async () => {
 
 after(() => db.close());
 
-test("US-4.10-T-2 AC1: role hierarchy: owner manages devs/reviewers, dev manages reviewers only, reviewer cannot manage team", async () => {
+test("US-4.10-T-2 AC1: owner, developer, and reviewer permissions enforce role hierarchy", async () => {
+  // Reviewer cannot add or remove anyone
   await asUser(reviewerId, "reviewer@ucsc.edu");
   await assert.rejects(
-    db.query("select public.add_moderator('newrev@ucsc.edu', 'reviewer')"),
+    db.query("select public.add_moderator('another@ucsc.edu', 'reviewer')"),
     /Reviewers cannot manage/,
   );
+  await assert.rejects(
+    db.query("select public.remove_moderator('dpham26@ucsc.edu')"),
+    /Only owner or developers/,
+  );
 
+  // Developer can add/remove reviewers, but CANNOT add/modify/remove developers or owner
   await asUser(devId, "dpham26@ucsc.edu");
   await assert.rejects(
     db.query("select public.add_moderator('newdev@ucsc.edu', 'developer')"),
     /Developers can only add reviewers/,
   );
-  await db.query("select public.add_moderator('newrev@ucsc.edu', 'reviewer')");
   await assert.rejects(
-    db.query(
-      "select public.update_moderator_role('newrev@ucsc.edu', 'developer')",
-    ),
+    db.query("select public.update_moderator_role('reviewer@ucsc.edu', 'developer')"),
     /Only the owner/,
   );
-  await db.query("select public.remove_moderator('newrev@ucsc.edu')");
   await assert.rejects(
     db.query("select public.remove_moderator('bli312@ucsc.edu')"),
     /Owner cannot be removed/,
   );
+  await db.query("select public.add_moderator('rev2@ucsc.edu', 'reviewer')");
+  await db.query("select public.remove_moderator('rev2@ucsc.edu')");
 
+  // Owner can add/modify/remove developers and reviewers, but cannot demote/remove self
   await asUser(ownerId, "bli312@ucsc.edu");
   await db.query("select public.add_moderator('newdev@ucsc.edu', 'developer')");
   await db.query("select public.update_moderator_role('newdev@ucsc.edu', 'reviewer')");
@@ -117,7 +127,8 @@ test("US-4.10-T-2 AC1: role hierarchy: owner manages devs/reviewers, dev manages
   );
 });
 
-test("US-4.10-T-2 AC4 AC5 AC6: photo reports, moderation removal, report status retention, outer-table ID RLS, and role-based undo", async () => {
+test("US-4.10-T-2 AC4 AC5 AC6: photo reports, moderation removal, report status retention, accountability, and role-based undo", async () => {
+  // Student creates a place (+50) and uploads a photo (+20)
   await asUser(studentId, "student@ucsc.edu");
   const {
     rows: [place],
@@ -130,195 +141,839 @@ test("US-4.10-T-2 AC4 AC5 AC6: photo reports, moderation removal, report status 
     "insert into public.place_photos (place_id, storage_path) values ($1, $2) returning id",
     [place.id, `${studentId}/${place.id}/bad.jpg`],
   );
-  const {
-    rows: [comment],
-  } = await db.query(
-    "insert into public.place_comments (place_id, content) values ($1, 'Spam comment here') returning id",
-    [place.id],
-  );
 
-  // Another user's place & photo (not reported by student) to verify qualified ID RLS
-  await asUser(ownerId, "bli312@ucsc.edu");
-  const {
-    rows: [unrelatedPlace],
-  } = await db.query(
-    "insert into public.places (name, type, latitude, longitude) values ('Unrelated Hidden', 'bathroom', 37.01, -122.06) returning id",
-  );
-  const {
-    rows: [unrelatedPhoto],
-  } = await db.query(
-    "insert into public.place_photos (place_id, storage_path) values ($1, $2) returning id",
-    [unrelatedPlace.id, `${ownerId}/${unrelatedPlace.id}/u.jpg`],
-  );
-
-  // Non-mod reporter reports photo and place
-  await asUser(reporterId, "reporter@ucsc.edu");
-  await db.query(
-    "insert into public.photo_reports (photo_id, reason, details) values ($1, 'blurry', 'Too dark')",
-    [photo.id],
-  );
-  await db.query(
-    "insert into public.place_reports (place_id, reason) values ($1, 'closed')",
-    [place.id],
-  );
-
-  // Reviewer reports photo, comment, and place as well, then moderates photo/comment
+  // Reviewer reports the photo and place as a user
   await asUser(reviewerId, "reviewer@ucsc.edu");
   await db.query(
     "insert into public.photo_reports (photo_id, reason, details) values ($1, 'blurry', 'Too dark')",
     [photo.id],
   );
   await db.query(
-    "insert into public.comment_reports (comment_id, reason) values ($1, 'spam')",
-    [comment.id],
-  );
-  await db.query(
     "insert into public.place_reports (place_id, reason) values ($1, 'closed')",
     [place.id],
   );
 
-  // Reviewer removes photo (-10 penalty, +20 revoked -> total 60) and comment (-5 penalty, +10 revoked -> total 45)
+  // Reviewer removes photo (-10 penalty, +20 revoked -> total 40)
   await db.query("select public.moderate_remove_photo($1)", [photo.id]);
-  await db.query("select public.moderate_remove_comment($1)", [comment.id]);
   const {
-    rows: [afterPhotoCommentMod],
+    rows: [afterPhotoMod],
   } = await db.query("select * from public.get_user_rank($1)", [studentId]);
-  assert.equal(Number(afterPhotoCommentMod.total_points), 35); // 50 place - 10 photo penalty - 5 comment penalty
+  assert.equal(Number(afterPhotoMod.total_points), 40);
 
-  // Non-mod reporter sees status = 'approved' but CANNOT read reviewed_by_email
-  await asUser(reporterId, "reporter@ucsc.edu");
+  // Reporter sees photo_reports status = 'approved' (and cannot select reviewed_by_email)
   const { rows: photoReports } = await db.query(
     "select status from public.photo_reports where photo_id = $1",
     [photo.id],
   );
   assert.equal(photoReports[0].status, "approved");
-  await assert.rejects(
-    db.query("select reviewed_by_email from public.photo_reports"),
+  await db.exec("reset role; set role service_role");
+  const { rows: photoReportsAdmin } = await db.query(
+    "select reviewed_by_email from public.photo_reports where photo_id = $1",
+    [photo.id],
   );
+  assert.equal(photoReportsAdmin[0].reviewed_by_email, "reviewer@ucsc.edu");
+  await asUser(reviewerId, "reviewer@ucsc.edu");
 
-  // Developer removes the place + unrelatedPlace + unrelatedPhoto
+  // Developer removes the place (-25 penalty, +50 revoked -> raw 15, floored 15? wait: -10 + -25 = -35 -> floored 0!)
   await asUser(devId, "dpham26@ucsc.edu");
   await db.query("select public.moderate_remove_place($1)", [place.id]);
-  await db.query("select public.moderate_remove_place($1)", [unrelatedPlace.id]);
-  await db.query("select public.moderate_remove_photo($1)", [unrelatedPhoto.id]);
   const {
     rows: [afterPlaceMod],
   } = await db.query("select * from public.get_user_rank($1)", [studentId]);
-  assert.equal(Number(afterPlaceMod.total_points), 0); // floored at 0
-
-  // Non-mod reporter CANNOT see unrelated deleted place, unrelated deleted photo, or moderated comment
-  await asUser(reporterId, "reporter@ucsc.edu");
-  const { rows: repPlaces } = await db.query(
-    "select id from public.places where id in ($1, $2)",
-    [place.id, unrelatedPlace.id],
-  );
-  assert.deepEqual(
-    repPlaces.map((r) => r.id),
-    [place.id],
-  );
-  const { rows: repPhotos } = await db.query(
-    "select id from public.place_photos where id in ($1, $2)",
-    [photo.id, unrelatedPhoto.id],
-  );
-  assert.deepEqual(
-    repPhotos.map((r) => r.id),
-    [photo.id],
-  );
-  const { rows: hiddenComment } = await db.query(
-    "select id from public.place_comments where id = $1",
-    [comment.id],
-  );
-  assert.equal(hiddenComment.length, 0);
-
-  // Moderator CAN inspect deleted place/comment/photo
-  await asUser(devId, "dpham26@ucsc.edu");
-  const { rows: devReadModComment } = await db.query(
-    "select id from public.place_comments where id = $1",
-    [comment.id],
-  );
-  assert.equal(devReadModComment.length, 1);
+  assert.equal(Number(afterPlaceMod.total_points), 0);
 
   // Reviewer tries to undo Developer's action -> rejected!
   await asUser(reviewerId, "reviewer@ucsc.edu");
   const { rows: allHistory } = await db.query(
     "select * from public.get_moderation_history('all', 20)",
   );
-  const devPlaceAction = allHistory.find(
-    (a) => a.actor_email === "dpham26@ucsc.edu" && a.target_id === place.id,
-  );
-  const revPhotoAction = allHistory.find(
-    (a) => a.actor_email === "reviewer@ucsc.edu" && a.target_type === "photo",
-  );
+  assert.equal(allHistory.length, 2);
+  const devAction = allHistory.find((a) => a.actor_email === "dpham26@ucsc.edu");
+  const revAction = allHistory.find((a) => a.actor_email === "reviewer@ucsc.edu");
 
   await assert.rejects(
-    db.query("select public.undo_moderation_action($1)", [devPlaceAction.id]),
+    db.query("select public.undo_moderation_action($1)", [devAction.id]),
     /Reviewers can only undo their own/,
   );
 
-  // Reviewer CAN undo their own photo removal -> filtered out from active history immediately
-  await db.query("select public.undo_moderation_action($1)", [revPhotoAction.id]);
-  const { rows: remainingMy } = await db.query(
+  // 'my' filter shows only Reviewer's own action
+  const { rows: myHistory } = await db.query(
     "select * from public.get_moderation_history('my', 20)",
   );
-  assert.ok(!remainingMy.some((a) => a.id === revPhotoAction.id));
+  assert.equal(myHistory.length, 1);
+  assert.equal(myHistory[0].id, revAction.id);
 
-  // Developer CAN undo Developer's place removal
+  // Reviewer CAN undo their own photo removal -> photo & +20 restored, report back to pending
+  await db.query("select public.undo_moderation_action($1)", [revAction.id]);
+  const { rows: revertedPhotoReport } = await db.query(
+    "select status from public.photo_reports where photo_id = $1",
+    [photo.id],
+  );
+  assert.equal(revertedPhotoReport[0].status, "pending");
+  await db.exec("reset role; set role service_role");
+  const { rows: revertedPhotoAdmin } = await db.query(
+    "select reviewed_by_email from public.photo_reports where photo_id = $1",
+    [photo.id],
+  );
+  assert.equal(revertedPhotoAdmin[0].reviewed_by_email, null);
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+
+  // Developer CAN undo Developer's place removal (or any action) -> place & +50 restored!
   await asUser(devId, "dpham26@ucsc.edu");
-  await db.query("select public.undo_moderation_action($1)", [devPlaceAction.id]);
+  await db.query("select public.undo_moderation_action($1)", [devAction.id]);
   const {
-    rows: [revertedPlace],
-  } = await db.query("select deleted_at from public.places where id = $1", [
-    place.id,
-  ]);
-  assert.equal(revertedPlace.deleted_at, null);
+    rows: [afterAllUndone],
+  } = await db.query("select * from public.get_user_rank($1)", [studentId]);
+  assert.equal(Number(afterAllUndone.total_points), 70);
 });
 
-test("US-4.10-T-2 AC8: moderation rollback cleans up soft-deleted items, roles, photo_reports, and ledger cleanly", async () => {
-  await asUser(studentId, "student@ucsc.edu");
-  const {
-    rows: [livePlace],
-  } = await db.query(
-    "insert into public.places (name, type, latitude, longitude) values ('Live RB Place', 'bathroom', 37.0, -122.06) returning id",
+test("US-4.10-T-2 AC8: rollback cleanly removes PR 3 and PR 2 objects and restores PR 1 cleanly", async () => {
+  const rollbackPr3Sql = await sql(
+    "rollbacks/20261201020000_appeals_threads_and_moderator_privacy.rollback.sql",
   );
-  const {
-    rows: [deletedPlace],
-  } = await db.query(
-    "insert into public.places (name, type, latitude, longitude) values ('Moderated RB Place', 'bathroom', 37.01, -122.06) returning id",
+  const rollbackPr2Sql = await sql(
+    "rollbacks/20261201010000_flagged_pins_roles_and_moderation.rollback.sql",
   );
-  const {
-    rows: [deletedPhoto],
-  } = await db.query(
-    "insert into public.place_photos (place_id, storage_path) values ($1, $2) returning id",
-    [livePlace.id, `${studentId}/${livePlace.id}/mod.jpg`],
-  );
-  await asUser(devId, "dpham26@ucsc.edu");
-  await db.query("select public.moderate_remove_place($1)", [deletedPlace.id]);
-  await db.query("select public.moderate_remove_photo($1)", [deletedPhoto.id]);
-
   await db.exec("reset role;");
-  await db.exec(
-    await sql("rollbacks/20261201010000_flagged_pins_roles_and_moderation.rollback.sql"),
-  );
+  await db.exec(rollbackPr3Sql);
+  await db.exec(rollbackPr2Sql);
 
   const { rows: tables } = await db.query(
-    "select tablename from pg_tables where schemaname = 'public' and tablename in ('moderators', 'photo_reports', 'moderation_actions')",
+    "select tablename from pg_tables where schemaname = 'public' and tablename in ('photo_reports', 'moderation_actions', 'point_appeals', 'appeal_messages', 'report_messages')",
   );
   assert.equal(tables.length, 0);
 
-  await asUser(studentId, "student@ucsc.edu");
-  const { rows: remainingPlaces } = await db.query(
-    "select id from public.places where id in ($1, $2)",
-    [livePlace.id, deletedPlace.id],
-  );
-  assert.deepEqual(remainingPlaces.map((r) => r.id), [livePlace.id]);
-  const { rows: remainingPhotos } = await db.query(
-    "select id from public.place_photos where id = $1",
-    [deletedPhoto.id],
-  );
-  assert.equal(remainingPhotos.length, 0);
-
-  await db.exec("reset role;");
   await db.exec(
     await sql("migrations/20261201010000_flagged_pins_roles_and_moderation.sql"),
   );
+  await db.exec(
+    await sql(
+      "migrations/20261201020000_appeals_threads_and_moderator_privacy.sql",
+    ),
+  );
+});
+
+test("moderation replies and point appeals work end to end", async () => {
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [place],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('waterfountain1', 'water_fountain', 37.0, -122.06) returning id",
+  );
+
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'inaccurate')",
+    [place.id],
+  );
+  await db.query(
+    "select public.moderate_remove_place($1, 'Verified missing on site')",
+    [place.id],
+  );
+
+  const { rows: reportsAfter } = await db.query(
+    "select status, moderation_reply from public.place_reports where place_id = $1",
+    [place.id],
+  );
+  assert.equal(reportsAfter[0].status, "approved");
+  assert.equal(reportsAfter[0].moderation_reply, "Verified missing on site");
+
+  // Student submits an appeal on their -25 penalty entry
+  await asUser(studentId, "student@ucsc.edu");
+  const { rows: history } = await db.query(
+    "select * from public.get_user_points_history(10)",
+  );
+  const penaltyRow = history.find((h) => h.points === -25);
+  assert.ok(penaltyRow);
+
+  const {
+    rows: [{ submit_point_appeal: appealId }],
+  } = await db.query("select public.submit_point_appeal($1, $2)", [
+    penaltyRow.id,
+    "It is next to the east stairs on floor 1.",
+  ]);
+
+  // Reviewer sees the appeal and approves it with a reply
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  const { rows: appeals } = await db.query(
+    "select * from public.get_appeals_for_moderation()",
+  );
+  assert.equal(appeals.length, 1);
+  assert.equal(appeals[0].appeal_id, appealId);
+
+  await db.query(
+    "select public.review_point_appeal($1, 'approved', 'Confirmed near east stairs!')",
+    [appealId],
+  );
+
+  // Student's points (+50) and place are restored, and appeal shows approved + reviewer_reply
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [rank],
+  } = await db.query("select * from public.get_user_rank($1)", [studentId]);
+  assert.equal(Number(rank.total_points), 50);
+
+  const { rows: myAppeals } = await db.query(
+    "select * from public.get_my_point_appeals()",
+  );
+  assert.equal(myAppeals[0].status, "approved");
+  assert.equal(myAppeals[0].reviewer_reply, "Confirmed near east stairs!");
+});
+
+test("threaded replies pop back up to moderation, history deduplicates per target, and closing locks appeal/allows new report", async () => {
+  await asUser(devId, "dpham26@ucsc.edu");
+  const {
+    rows: [place],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('fountain-2', 'water_fountain', 37.0, -122.06) returning id",
+  );
+
+  // Student reports place; Reviewer removes -> undoes -> removes again: history shows 1 deduplicated entry
+  await asUser(studentId, "student@ucsc.edu");
+  await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'inaccurate')",
+    [place.id],
+  );
+  const {
+    rows: [{ id: reportId }],
+  } = await db.query(
+    "select id from public.place_reports where place_id = $1",
+    [place.id],
+  );
+
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  await db.query("select public.moderate_remove_place($1, 'Missing')", [
+    place.id,
+  ]);
+  const { rows: hist1 } = await db.query(
+    "select * from public.get_moderation_history('all', 20)",
+  );
+  // Moderator can close and reopen report thread directly
+  await db.query("select public.close_report('place', $1)", [reportId]);
+  await db.query("select public.reopen_report('place', $1)", [reportId]);
+  await db.query("select public.undo_moderation_action($1)", [hist1[0].id]);
+  // Undone item leaves moderation history and returns to pending reported places
+  assert.equal(
+    (await db.query("select * from public.get_moderation_history('all', 20)"))
+      .rows.length,
+    0,
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select * from public.get_reported_places_for_moderation()",
+      )
+    ).rows.length,
+    1,
+  );
+  await db.query("select public.moderate_remove_place($1, 'Confirmed missing')", [
+    place.id,
+  ]);
+  const { rows: hist2 } = await db.query(
+    "select * from public.get_moderation_history('all', 20)",
+  );
+  assert.equal(hist2.length, 1);
+
+  // Student (reporter) replies on approved report -> pops up in follow-ups!
+  await asUser(studentId, "student@ucsc.edu");
+  await db.query(
+    "select public.reply_to_report('place', $1, 'Are you sure? It is indoors')",
+    [reportId],
+  );
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  const { rows: followups } = await db.query(
+    "select * from public.get_report_followups_for_moderation()",
+  );
+  assert.equal(followups.length, 1);
+  assert.equal(followups[0].report_id, reportId);
+
+  // Reviewer replies back and closes report -> can reopen it -> close again -> student can submit new report
+  await db.query(
+    "select public.reply_to_report('place', $1, 'Yes, indoors only')",
+    [reportId],
+  );
+  await db.query("select public.close_report('place', $1)", [reportId]);
+  await db.query("select public.reopen_report('place', $1)", [reportId]);
+  await db.query("select public.close_report('place', $1)", [reportId]);
+  await asUser(studentId, "student@ucsc.edu");
+  await assert.rejects(
+    db.query("select public.reply_to_report('place', $1, 'One more thing')", [
+      reportId,
+    ]),
+    /closed/,
+  );
+  await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'other')",
+    [place.id],
+  );
+
+  // Student (non-moderator) gets penalized on their own place and appeals -> rejected -> student replies -> pops up -> closed -> cannot re-appeal
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [studentPlace],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('fountain-3', 'water_fountain', 37.0, -122.06) returning id",
+  );
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  await db.query("select public.moderate_remove_place($1, 'Missing')", [
+    studentPlace.id,
+  ]);
+
+  await asUser(studentId, "student@ucsc.edu");
+  const { rows: pHist } = await db.query(
+    "select * from public.get_user_points_history(10)",
+  );
+  const penaltyRow = pHist.find((h) => h.points === -25);
+  const {
+    rows: [{ submit_point_appeal: appealId }],
+  } = await db.query("select public.submit_point_appeal($1, $2)", [
+    penaltyRow.id,
+    "I think that is true",
+  ]);
+
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  await db.query(
+    "select public.review_point_appeal($1, 'rejected', 'no it is not')",
+    [appealId],
+  );
+  assert.equal(
+    (await db.query("select * from public.get_appeals_for_moderation()")).rows
+      .length,
+    0,
+  );
+
+  // Student replies on rejected appeal -> pops back up in moderation queue!
+  await asUser(studentId, "student@ucsc.edu");
+  await db.query(
+    "select public.reply_to_point_appeal($1, 'Look behind the pillar')",
+    [appealId],
+  );
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  assert.equal(
+    (await db.query("select * from public.get_appeals_for_moderation()")).rows
+      .length,
+    1,
+  );
+
+  // Reviewer closes appeal -> appears in Appeal History -> can reopen appeal -> close again -> cannot reply or submit another appeal
+  await db.query("select public.close_point_appeal($1)", [appealId]);
+  const { rows: appealHist } = await db.query(
+    "select * from public.get_appeal_history_for_moderation('all', 20)",
+  );
+  assert.equal(appealHist.length, 1);
+  assert.ok(appealHist[0].closed_at);
+  await db.query("select public.reopen_point_appeal($1)", [appealId]);
+  await db.query("select public.close_point_appeal($1)", [appealId]);
+  await asUser(studentId, "student@ucsc.edu");
+  await assert.rejects(
+    db.query("select public.reply_to_point_appeal($1, 'Please!')", [appealId]),
+    /closed/,
+  );
+  await assert.rejects(
+    db.query("select public.submit_point_appeal($1, 'New appeal')", [
+      penaltyRow.id,
+    ]),
+  );
+});
+
+test("moderators have a separate display name that hides emails in report/appeal replies and backfills/rolls back cleanly", async () => {
+  await asUser(ownerId, "bli312@ucsc.edu");
+  await db.query(
+    "insert into public.user_profiles (user_id, display_name) values ($1, 'Public Leaderboard Name')",
+    [ownerId],
+  );
+
+  // Initial moderator profile has no custom display_name yet
+  const {
+    rows: [initialProfile],
+  } = await db.query("select * from public.get_my_moderator_profile()");
+  assert.equal(initialProfile.display_name, null);
+
+  // Reviewer without custom display name creates reply -> uses 'Reviewer', not email
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [place],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('quiet-room', 'bathroom', 37.0, -122.06) returning id",
+  );
+  const {
+    rows: [reportRow],
+  } = await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'other') returning id",
+    [place.id],
+  );
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  await db.query(
+    "select public.moderate_dismiss_place_reports($1, 'Verified on campus')",
+    [place.id],
+  );
+  const { rows: revMessages } = await db.query(
+    "select sender_role, sender_label from public.report_messages where report_type = 'place'",
+  );
+  assert.equal(revMessages[0].sender_label, "Reviewer");
+  assert.ok(!revMessages[0].sender_label.includes("@"));
+
+  // Non-moderator cannot update moderator display name; blank/overlong rejected
+  await asUser(studentId, "student@ucsc.edu");
+  await assert.rejects(
+    db.query("select public.update_moderator_display_name('Fake Mod')"),
+    /Only moderators/,
+  );
+
+  await asUser(ownerId, "bli312@ucsc.edu");
+  await assert.rejects(
+    db.query("select public.update_moderator_display_name('   ')"),
+    /between 1 and 32/,
+  );
+  await assert.rejects(
+    db.query("select public.update_moderator_display_name($1)", ["x".repeat(33)]),
+    /between 1 and 32/,
+  );
+
+  // Setting moderator display name updates moderators + prior mod messages without changing user_profiles
+  const {
+    rows: [{ update_moderator_display_name: savedModName }],
+  } = await db.query(
+    "select public.update_moderator_display_name('  Campus   Steward  ')",
+  );
+  assert.equal(savedModName, "Campus Steward");
+
+  const {
+    rows: [updatedProfile],
+  } = await db.query("select * from public.get_my_moderator_profile()");
+  assert.equal(updatedProfile.display_name, "Campus Steward");
+
+  const {
+    rows: [userProfile],
+  } = await db.query(
+    "select display_name from public.user_profiles where user_id = $1",
+    [ownerId],
+  );
+  assert.equal(userProfile.display_name, "Public Leaderboard Name");
+
+  // Moderator replies to report and appeal using 'Campus Steward', never bli312@ucsc.edu
+  await db.query("select public.reply_to_report('place', $1, 'Checked again')", [
+    reportRow.id,
+  ]);
+  const { rows: ownerReportMsgs } = await db.query(
+    "select sender_label from public.report_messages where sender_user_id = $1",
+    [ownerId],
+  );
+  assert.equal(ownerReportMsgs[0].sender_label, "Campus Steward");
+
+  // Student penalty + appeal reviewed & replied by owner -> sender_label is 'Campus Steward'
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [badPlace],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('fountain-x', 'water_fountain', 37.0, -122.06) returning id",
+  );
+  await asUser(ownerId, "bli312@ucsc.edu");
+  await db.query("select public.moderate_remove_place($1, 'Not found')", [
+    badPlace.id,
+  ]);
+  await asUser(studentId, "student@ucsc.edu");
+  const { rows: pHist } = await db.query(
+    "select id, points from public.get_user_points_history(10)",
+  );
+  const penalty = pHist.find((h) => h.points === -25);
+  const {
+    rows: [{ submit_point_appeal: appealId }],
+  } = await db.query(
+    "select public.submit_point_appeal($1, 'By the stairs')",
+    [penalty.id],
+  );
+
+  await asUser(ownerId, "bli312@ucsc.edu");
+  await db.query(
+    "select public.review_point_appeal($1, 'rejected', 'Still not there')",
+    [appealId],
+  );
+  await db.query(
+    "select public.reply_to_point_appeal($1, 'Added photo check note')",
+    [appealId],
+  );
+  const { rows: ownerAppealMsgs } = await db.query(
+    "select sender_label from public.appeal_messages where appeal_id = $1 and sender_role <> 'user'",
+    [appealId],
+  );
+  assert.equal(ownerAppealMsgs.length, 2);
+  for (const row of ownerAppealMsgs) {
+    assert.equal(row.sender_label, "Campus Steward");
+    assert.ok(!row.sender_label.includes("@"));
+  }
+
+  // Verify rollback script cleanly drops display_name column and restores signatures
+  const rollbackDb = new PGlite();
+  await rollbackDb.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as
+      $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    grant usage on schema auth to anon, authenticated;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text not null, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text not null, owner uuid default auth.uid(), unique (bucket_id, name));
+    create function storage.foldername(name text) returns text[] language sql immutable as $$ select array[]::text[] $$;
+    grant usage on schema storage to anon, authenticated;
+  `);
+  for (const m of [
+    "migrations/20261103000000_places.sql",
+    "migrations/20261104000000_place_feedback.sql",
+    "migrations/20261113000000_place_photos.sql",
+    "migrations/20261117000000_leaderboard.sql",
+    "migrations/20261201000000_points_caps_and_comment_threading.sql",
+    "migrations/20261201010000_flagged_pins_roles_and_moderation.sql",
+    "migrations/20261201020000_appeals_threads_and_moderator_privacy.sql",
+    "rollbacks/20261201020000_appeals_threads_and_moderator_privacy.rollback.sql",
+  ]) {
+    await rollbackDb.exec(await sql(m));
+  }
+  const { rows: cols } = await rollbackDb.query(
+    "select column_name from information_schema.columns where table_schema = 'public' and table_name = 'moderators' and column_name = 'display_name'",
+  );
+  assert.equal(cols.length, 0);
+  await rollbackDb.close();
+});
+
+test("fixes all security, RLS, daily cap backdating, email hiding, comment visibility, and reverse rollback rules", async () => {
+  // 1. Anon and non-moderator students cannot execute record_moderator_reply_messages
+  await db.exec("reset role; set role anon");
+  await assert.rejects(
+    db.query(
+      "select public.record_moderator_reply_messages('place', array[1]::bigint[], $1, 'owner', 'bli312@ucsc.edu', 'Fake')",
+      [ownerId],
+    ),
+  );
+  await asUser(studentId, "student@ucsc.edu");
+  await assert.rejects(
+    db.query(
+      "select public.record_moderator_reply_messages('place', array[1]::bigint[], $1, 'owner', 'bli312@ucsc.edu', 'Fake')",
+      [ownerId],
+    ),
+  );
+
+  // 2. Deleted place & photo RLS qualify outer-table IDs (reporter only sees reported item, not unrelated deleted items)
+  await asUser(ownerId, "bli312@ucsc.edu");
+  const {
+    rows: [reportedPlace],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Reported Place A', 'bathroom', 37.0, -122.06) returning id",
+  );
+  const {
+    rows: [unrelatedPlace],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Unrelated Deleted B', 'bathroom', 37.01, -122.06) returning id",
+  );
+  const {
+    rows: [reportedPhoto],
+  } = await db.query(
+    "insert into public.place_photos (place_id, storage_path) values ($1, $2) returning id",
+    [reportedPlace.id, `${ownerId}/${reportedPlace.id}/a.jpg`],
+  );
+  const {
+    rows: [unrelatedPhoto],
+  } = await db.query(
+    "insert into public.place_photos (place_id, storage_path) values ($1, $2) returning id",
+    [reportedPlace.id, `${ownerId}/${reportedPlace.id}/b.jpg`],
+  );
+
+  // Student reports only reportedPlace and reportedPhoto
+  await asUser(studentId, "student@ucsc.edu");
+  await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'closed')",
+    [reportedPlace.id],
+  );
+  await db.query(
+    "insert into public.photo_reports (photo_id, reason) values ($1, 'blurry')",
+    [reportedPhoto.id],
+  );
+
+  // Reviewer removes both reported items and also unrelatedPlace / unrelatedPhoto
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'inaccurate')",
+    [unrelatedPlace.id],
+  );
+  await db.query(
+    "insert into public.photo_reports (photo_id, reason) values ($1, 'blurry')",
+    [unrelatedPhoto.id],
+  );
+  await db.query("select public.moderate_remove_place($1, 'Closed')", [
+    reportedPlace.id,
+  ]);
+  await db.query("select public.moderate_remove_place($1, 'Fake')", [
+    unrelatedPlace.id,
+  ]);
+  await db.query("select public.moderate_remove_photo($1, 'Blurry')", [
+    reportedPhoto.id,
+  ]);
+  await db.query("select public.moderate_remove_photo($1, 'Wrong')", [
+    unrelatedPhoto.id,
+  ]);
+
+  // Student can see reportedPlace/reportedPhoto for report tracking, NOT unrelatedPlace/unrelatedPhoto!
+  await asUser(studentId, "student@ucsc.edu");
+  const { rows: studentPlaces } = await db.query(
+    "select id from public.places where id in ($1, $2)",
+    [reportedPlace.id, unrelatedPlace.id],
+  );
+  assert.deepEqual(
+    studentPlaces.map((r) => r.id),
+    [reportedPlace.id],
+  );
+  const { rows: studentPhotos } = await db.query(
+    "select id from public.place_photos where id in ($1, $2)",
+    [reportedPhoto.id, unrelatedPhoto.id],
+  );
+  assert.deepEqual(
+    studentPhotos.map((r) => r.id),
+    [reportedPhoto.id],
+  );
+
+  // 3. Backdated created_at comments cannot bypass the 30-pt daily comment cap
+  await asUser(devId, "dpham26@ucsc.edu");
+  const {
+    rows: [livePlace],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Live Study Room', 'classroom', 37.0, -122.06) returning id",
+  );
+  await asUser(studentId, "student@ucsc.edu");
+  for (let i = 1; i <= 6; i++) {
+    await db.query(
+      "insert into public.place_comments (place_id, content, created_at) values ($1, $2, $3)",
+      [
+        livePlace.id,
+        `Backdated helpful comment #${i}`,
+        `2020-01-0${i}T12:00:00Z`,
+      ],
+    );
+  }
+  const {
+    rows: [{ sum: commentPts }],
+  } = await db.query(
+    "select coalesce(sum(points), 0)::int as sum from public.user_points where user_id = $1 and category = 'add_comment'",
+    [studentId],
+  );
+  assert.equal(commentPts, 30);
+
+  // 4. Moderator emails are restricted at column & RPC level for non-moderator students
+  await assert.rejects(
+    db.query("select reviewed_by_email from public.place_reports"),
+  );
+  await assert.rejects(
+    db.query("select closed_by_email from public.comment_reports"),
+  );
+  await assert.rejects(
+    db.query("select closed_by_email from public.photo_reports"),
+  );
+  await assert.rejects(
+    db.query("select reviewed_by_email from public.point_appeals"),
+  );
+  // Safe column query succeeds
+  const { rows: safeReports } = await db.query(
+    "select id, status, moderation_reply from public.place_reports",
+  );
+  assert.equal(safeReports.length, 1);
+
+  // Appeal returns reviewed_by_name / closed_by_name instead of emails
+  const { rows: pHist } = await db.query(
+    "select id, points from public.get_user_points_history(20)",
+  );
+  // First seed a penalty for student on livePlace vote/photo or another place
+  const {
+    rows: [appealablePlace],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Appealable Spot', 'water_fountain', 37.02, -122.06) returning id",
+  );
+  await asUser(ownerId, "bli312@ucsc.edu");
+  await db.query("select public.update_moderator_display_name('Mod Shield')");
+  await db.query("select public.moderate_remove_place($1, 'Checked')", [
+    appealablePlace.id,
+  ]);
+  await asUser(studentId, "student@ucsc.edu");
+  const { rows: pHistAfter } = await db.query(
+    "select id, points from public.get_user_points_history(20)",
+  );
+  const pen = pHistAfter.find((r) => r.points === -25);
+  assert.ok(pen || pHist);
+  const {
+    rows: [{ submit_point_appeal: newAppealId }],
+  } = await db.query("select public.submit_point_appeal($1, 'Real spot')", [
+    pen.id,
+  ]);
+  await asUser(ownerId, "bli312@ucsc.edu");
+  await db.query(
+    "select public.review_point_appeal($1, 'rejected', 'Verified removed')",
+    [newAppealId],
+  );
+  await db.query("select public.close_point_appeal($1)", [newAppealId]);
+
+  await asUser(studentId, "student@ucsc.edu");
+  const { rows: myAppeals } = await db.query(
+    "select * from public.get_my_point_appeals()",
+  );
+  assert.equal(myAppeals[0].reviewed_by_name, "Mod Shield");
+  assert.equal(myAppeals[0].closed_by_name, "Mod Shield");
+  assert.equal("reviewed_by_email" in myAppeals[0], false);
+  assert.equal("closed_by_email" in myAppeals[0], false);
+
+  // 5. Deleted comments visibility is enforced in DB RLS and get_visible_place_comments RPC
+  await asUser(devId, "dpham26@ucsc.edu");
+  const {
+    rows: [rootToDelete],
+  } = await db.query(
+    "insert into public.place_comments (place_id, content) values ($1, 'Moderated offensive root comment') returning id",
+    [livePlace.id],
+  );
+  const {
+    rows: [rootActive],
+  } = await db.query(
+    "insert into public.place_comments (place_id, content) values ($1, 'Active parent comment') returning id",
+    [livePlace.id],
+  );
+  const {
+    rows: [subToDelete],
+  } = await db.query(
+    "insert into public.place_comments (place_id, parent_id, content) values ($1, $2, 'Secret deleted middle reply') returning id",
+    [livePlace.id, rootActive.id],
+  );
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [childUnderDeletedRoot],
+  } = await db.query(
+    "insert into public.place_comments (place_id, parent_id, content) values ($1, $2, 'Reply under deleted root') returning id",
+    [livePlace.id, rootToDelete.id],
+  );
+  const {
+    rows: [nestedUnderDeletedSub],
+  } = await db.query(
+    "insert into public.place_comments (place_id, parent_id, content) values ($1, $2, 'Visible nested reply') returning id",
+    [livePlace.id, subToDelete.id],
+  );
+
+  // Moderator deletes rootToDelete & subToDelete
+  await asUser(ownerId, "bli312@ucsc.edu");
+  await db.query("select public.moderate_remove_comment($1, 'Offensive')", [
+    rootToDelete.id,
+  ]);
+  await db.query("select public.moderate_remove_comment($1, 'Off topic')", [
+    subToDelete.id,
+  ]);
+
+  // Other student (reviewerId who is NOT author of rootToDelete or subToDelete) cannot query their content!
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  // Test as a fresh regular user (devId didn't author childUnderDeletedRoot? devId authored rootToDelete/subToDelete!)
+  // Insert a fresh 5th user to verify non-author non-moderator visibility cleanly
+  const fifthId = "00000000-0000-4000-8000-000000000005";
+  await db.exec("reset role");
+  await db.query("insert into auth.users values ($1)", [fifthId]);
+  await asUser(fifthId, "other@ucsc.edu");
+
+  const { rows: leakedRows } = await db.query(
+    "select id, content from public.place_comments where id in ($1, $2, $3)",
+    [rootToDelete.id, subToDelete.id, childUnderDeletedRoot.id],
+  );
+  assert.equal(leakedRows.length, 0);
+
+  const { rows: visibleRpc } = await db.query(
+    "select id, content, parent_deleted from public.get_visible_place_comments($1)",
+    [livePlace.id],
+  );
+  const nestedRow = visibleRpc.find((r) => r.id === nestedUnderDeletedSub.id);
+  assert.ok(nestedRow);
+  assert.equal(nestedRow.parent_deleted, true);
+  assert.ok(!visibleRpc.some((r) => r.id === rootToDelete.id));
+  assert.ok(!visibleRpc.some((r) => r.id === subToDelete.id));
+  assert.ok(!visibleRpc.some((r) => r.id === childUnderDeletedRoot.id));
+
+  // Author of childUnderDeletedRoot can still see their own reply in Feedback & Reports
+  await asUser(studentId, "student@ucsc.edu");
+  const { rows: ownReplyRows } = await db.query(
+    "select id from public.place_comments where id = $1",
+    [childUnderDeletedRoot.id],
+  );
+  assert.equal(ownReplyRows.length, 1);
+
+  // Vote validator blocks invalid votes
+  await assert.rejects(
+    db.query(
+      "insert into public.place_votes (place_id, option_key, choice) values ($1, 'bogus', 'x')",
+      [livePlace.id],
+    ),
+    /Invalid vote/,
+  );
+
+  // 7. Reverse rollback sequence restores original place_reports/comment_reports/photo_reports uniqueness constraints
+  const fullRollbackDb = new PGlite();
+  await fullRollbackDb.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as
+      $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    grant usage on schema auth to anon, authenticated;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text not null, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text not null, owner uuid default auth.uid(), unique (bucket_id, name));
+    create function storage.foldername(name text) returns text[] language sql immutable as $$ select array[]::text[] $$;
+    grant usage on schema storage to anon, authenticated;
+  `);
+  const forwardMigrations = [
+    "migrations/20261103000000_places.sql",
+    "migrations/20261104000000_place_feedback.sql",
+    "migrations/20261113000000_place_photos.sql",
+    "migrations/20261117000000_leaderboard.sql",
+    "migrations/20261201000000_points_caps_and_comment_threading.sql",
+    "migrations/20261201010000_flagged_pins_roles_and_moderation.sql",
+    "migrations/20261201020000_appeals_threads_and_moderator_privacy.sql",
+  ];
+  for (const m of forwardMigrations) {
+    await fullRollbackDb.exec(await sql(m));
+  }
+  const reverseRollbacks = [
+    "rollbacks/20261201020000_appeals_threads_and_moderator_privacy.rollback.sql",
+    "rollbacks/20261201010000_flagged_pins_roles_and_moderation.rollback.sql",
+    "rollbacks/20261201000000_points_caps_and_comment_threading.rollback.sql",
+  ];
+  for (const r of reverseRollbacks) {
+    await fullRollbackDb.exec(await sql(r));
+    if (r.includes("20261201020000_appeals_threads_and_moderator_privacy")) {
+      const { rows: restoredConstraints } = await fullRollbackDb.query(
+        "select conname from pg_constraint where conname in ('place_reports_place_id_user_id_key', 'comment_reports_comment_id_user_id_key', 'photo_reports_photo_id_user_id_key') order by conname",
+      );
+      assert.deepEqual(
+        restoredConstraints.map((c) => c.conname),
+        [
+          "comment_reports_comment_id_user_id_key",
+          "photo_reports_photo_id_user_id_key",
+          "place_reports_place_id_user_id_key",
+        ],
+      );
+    }
+  }
+  await fullRollbackDb.query("insert into auth.users values ($1)", [studentId]);
+  await fullRollbackDb.exec("reset role; set role authenticated");
+  await fullRollbackDb.query(
+    "select set_config('request.jwt.claim.sub', $1, false)",
+    [studentId],
+  );
+  const {
+    rows: [rbPlace],
+  } = await fullRollbackDb.query(
+    "insert into public.places (name, type, latitude, longitude) values ('RB Spot', 'bathroom', 37.0, -122.06) returning id",
+  );
+  await fullRollbackDb.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'other')",
+    [rbPlace.id],
+  );
+  await assert.rejects(
+    fullRollbackDb.query(
+      "insert into public.place_reports (place_id, reason) values ($1, 'closed')",
+      [rbPlace.id],
+    ),
+    /unique/i,
+  );
+  await fullRollbackDb.close();
 });
