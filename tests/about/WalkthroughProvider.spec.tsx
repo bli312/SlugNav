@@ -159,4 +159,21 @@ test("US-4.5-T-1 allows replaying walkthrough from AboutScreen even after prior 
   expect(queryByText("Welcome to SlugNav")).toBeNull();
   await fireEvent.press(getByRole("button", { name: "Start Walkthrough" }));
   expect(getByText("Welcome to SlugNav")).toBeTruthy();
+
+  await fireEvent.press(getByRole("button", { name: "Next" }));
+  await fireEvent.press(getByRole("button", { name: "Next" }));
+  await fireEvent.press(getByRole("button", { name: "Next" }));
+  await fireEvent.press(getByRole("button", { name: "Next" }));
+  await fireEvent.press(getByRole("button", { name: "Open Settings" }));
+  expect(mockPush).toHaveBeenCalledWith("/settings");
+});
+
+test("US-4.5-T-1 throws when useWalkthrough is called outside WalkthroughProvider", async () => {
+  function BadConsumer() {
+    useWalkthrough();
+    return null;
+  }
+  await expect(render(<BadConsumer />)).rejects.toThrow(
+    "useWalkthrough must be used inside WalkthroughProvider.",
+  );
 });

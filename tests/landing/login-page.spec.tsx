@@ -146,8 +146,10 @@ test("US-4.5-T-1 opens the About page before signing in", async () => {
 });
 
 test("US-4.5-T-1 previews the walkthrough before signing in without exposing user comments or likes", async () => {
-  const { getByRole, getByText } = await render(<LoginScreen />);
+  const { getByRole, getByText, queryByText } = await render(<LoginScreen />);
   await fireEvent.press(getByRole("button", { name: "Preview Walkthrough" }));
   expect(getByText("Welcome to SlugNav")).toBeTruthy();
   expect(getByText(/comments, likes, and photos are hidden/i)).toBeTruthy();
+  await fireEvent.press(getByRole("button", { name: "Skip walkthrough" }));
+  expect(queryByText("Welcome to SlugNav")).toBeNull();
 });
