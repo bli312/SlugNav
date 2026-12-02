@@ -15,9 +15,10 @@ My task was to revamp the login/landing page. It was very bland and did not expl
 - Updated old `src/app/login.tsx` landing page with screenshots of app and self-designed logo.
 
 ## Requirements
+- Must pass new test mock test cases of `tests/landing/login-page.spec.tsx`.
 - Existing tests must keep passing.
 
 ## Acceptance criteria
-1. Must maintain old style (meaning it kept consistency in style), while also expanding on what the app is about
+1. Must maintain old style (meaning it kept consistency in style), while also expanding on what the app is about.
 2. Must showcase screenshots of app for the user to "preview" our app.
 3. Must feel inviting for the user, who may be using the app for the first time.
