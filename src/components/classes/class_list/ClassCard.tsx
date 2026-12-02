@@ -1,17 +1,24 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Button from "../../ui/Button";
-import { surfaces, typography } from "../../ui/theme";
-import type { ClassView, Class } from "./types.ts";
+import { colors, surfaces, typography } from "../../ui/theme";
+import type { ClassView, Class, ClassError } from "./types.ts";
 
 type Props = {
   item: Class;
-  view?: ClassView;
-  pending?: boolean;
-  onPress?: () => void;
+  view: ClassView;
+  pending: boolean;
+  onPress: () => void;
+  error: ClassError | null;
 };
 
-export default function ClassCard({ item, view, pending, onPress }: Props) {
+export default function ClassCard({
+  item,
+  view,
+  pending,
+  onPress,
+  error,
+}: Props) {
   const removing = view === "schedule";
   const saved = !removing && item.saved;
   let label = removing ? "Remove" : "Save";
@@ -43,19 +50,22 @@ export default function ClassCard({ item, view, pending, onPress }: Props) {
       ) : (
         <Text style={styles.detail}>Meeting details TBA</Text>
       )}
-      {onPress && removing && item.ownerId && (
+      {removing && item.ownerId && (
         <Text style={styles.detail}>
           Removing this class deletes its private details.
         </Text>
       )}
-      {onPress && (
-        <Button
-          title={label}
-          variant="secondary"
-          style={styles.action}
-          disabled={saved || pending}
-          onPress={onPress}
-        />
+      <Button
+        title={label}
+        variant="secondary"
+        style={styles.action}
+        disabled={saved || pending}
+        onPress={onPress}
+      />
+      {error?.classId === item.id && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error.message}
+        </Text>
       )}
     </View>
   );
@@ -67,5 +77,6 @@ const styles = StyleSheet.create({
   title: { ...typography.body, marginTop: 2 },
   location: { ...typography.body, marginTop: 8, fontWeight: "600" },
   detail: { ...typography.detail, marginTop: 2 },
+  error: { ...typography.detail, color: colors.error, marginTop: 8 },
   action: { alignSelf: "flex-start", marginTop: 12 },
 });

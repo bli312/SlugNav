@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import ClassCard from "../class_list/ClassCard";
-import type { Class } from "../class_list/types";
+import type { Class, ClassError } from "../class_list/types";
 import Sheet from "../../ui/Sheet";
 import { colors, typography } from "../../ui/theme";
 import {
@@ -20,7 +20,7 @@ const timeRange = (event: CalendarEvent) =>
 type Props = {
   classes: Class[];
   pendingIds: Set<string>;
-  error: string | null;
+  error: ClassError | null;
   onRemove: (item: Class) => void;
 };
 
@@ -138,6 +138,7 @@ export default function WeeklyCalendar({
               item={item}
               view="schedule"
               pending={pendingIds.has(item.id)}
+              error={selected ? null : error}
               onPress={() => onRemove(item)}
             />
           ))}
@@ -154,6 +155,7 @@ export default function WeeklyCalendar({
           <ClassCard
             view="schedule"
             pending={pendingIds.has(selected.item.id)}
+            error={error}
             onPress={() => onRemove(selected.item)}
             item={{
               ...selected.item,
@@ -163,11 +165,6 @@ export default function WeeklyCalendar({
             }}
           />
         )}
-        {error && (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        )}
       </Sheet>
     </View>
   );
@@ -175,7 +172,6 @@ export default function WeeklyCalendar({
 
 const styles = StyleSheet.create({
   content: { gap: 12 },
-  error: { ...typography.detail, color: colors.error },
   hour: { position: "absolute", left: 0, right: 0, flexDirection: "row" },
   hourLabel: {
     width: TIME_WIDTH,

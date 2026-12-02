@@ -347,16 +347,30 @@ test("calendar removal allows retry after failure and leaves another selected cl
         }),
     );
   const user = userEvent.setup();
-  await show([course(), course(2)]);
+  await show([
+    course(1, {
+      class_meetings: [meeting(), meeting({ id: 2, start_time: null })],
+    }),
+    course(2),
+  ]);
   await user.press(event());
-  await user.press(screen.getByRole("button", { name: "Remove" }));
-  const details = within(
+  let details = within(
     screen.getByText("Class details").parent!.parent!.parent!,
   );
+  await user.press(details.getByRole("button", { name: "Remove" }));
   expect(details.getByText("Sample class 1")).toBeOnTheScreen();
   expect(details.getByRole("alert")).toHaveTextContent(
     "Could not remove the class. Please try again.",
   );
+  expect(
+    screen.getAllByRole("alert", { includeHiddenElements: true }),
+  ).toHaveLength(1);
+  await user.press(screen.getByRole("button", { name: "Close class details" }));
+  await user.press(event("TEST 2"));
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Close class details" }));
+  await user.press(event());
+  details = within(screen.getByText("Class details").parent!.parent!.parent!);
   expect(details.getByRole("button", { name: "Remove" })).toBeEnabled();
   await user.press(details.getByRole("button", { name: "Remove" }));
   expect(details.getByRole("button", { name: "Removing…" })).toBeDisabled();
@@ -373,4 +387,29 @@ test("calendar removal allows retry after failure and leaves another selected cl
     screen.queryByRole("button", { name: /^TEST 1,/ }),
   ).not.toBeOnTheScreen();
   expect(event("TEST 2")).toBeOnTheScreen();
+});
+
+test("a catalog save failing after opening another class stays with the failed class", async () => {
+  let fail!: (error: Error) => void;
+  api.saveClass.mockImplementationOnce(
+    () =>
+      new Promise<void>((_, reject) => {
+        fail = reject;
+      }),
+  );
+  const user = userEvent.setup();
+  await show([course(), course(2, { user_classes: [] })]);
+  await user.press(screen.getByRole("tab", { name: "Browse classes" }));
+  await user.press(screen.getByRole("button", { name: "Save" }));
+  await user.press(screen.getByRole("tab", { name: "My schedule" }));
+  await user.press(event());
+  await act(async () => fail(new Error("Synthetic save failure")));
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Close class details" }));
+  await user.press(screen.getByRole("tab", { name: "Browse classes" }));
+  const failedClass = within(screen.getByText("Sample class 2").parent!);
+  expect(failedClass.getByRole("alert")).toHaveTextContent(
+    "Could not save the class. Please try again.",
+  );
+  expect(failedClass.getByRole("button", { name: "Save" })).toBeEnabled();
 });

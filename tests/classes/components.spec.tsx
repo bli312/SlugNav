@@ -84,10 +84,14 @@ test("manual fields start blank and meeting days can be selected and cleared", a
   expect(monday).not.toBeChecked();
 });
 
-test("a failed class load shows an error instead of an empty catalog", async () => {
+test("a failed class load shows an error instead of an empty schedule or catalog", async () => {
   api.getClasses.mockRejectedValueOnce(new Error("Synthetic load failure"));
   const user = userEvent.setup();
   await render(<ClassListScreen />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not load classes.",
+  );
+  expect(screen.queryByText("No saved classes yet.")).not.toBeOnTheScreen();
   await user.press(screen.getByRole("tab", { name: "Browse classes" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Could not load classes.",

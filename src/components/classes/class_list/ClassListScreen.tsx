@@ -60,12 +60,13 @@ function ClassesForUser({ userId }: { userId: string }) {
       (view === "schedule" ? item.saved : item.ownerId === null) &&
       matchesClass(item, search),
   );
+  const loadError = error && !error.classId ? error.message : null;
   const header = (
     <View style={styles.header}>
       <ClassListHeader
         view={view}
         onViewChange={setView}
-        error={error}
+        error={loadError}
         onAddManual={() => setShowManual(true)}
       />
       <Searchbar
@@ -85,7 +86,7 @@ function ClassesForUser({ userId }: { userId: string }) {
       )}
     </View>
   );
-  const empty = error ? undefined : (
+  const empty = loadError ? undefined : (
     <Text style={styles.empty}>
       {search.trim()
         ? "No matching classes."
@@ -129,6 +130,7 @@ function ClassesForUser({ userId }: { userId: string }) {
           item={item}
           view={view}
           pending={pendingIds.has(item.id)}
+          error={error}
           onPress={() => void updateClass(item, view === "schedule")}
         />
       )}

@@ -32,3 +32,8 @@ export type ManualClassDraft = {
 };
 
 export type ClassView = "schedule" | "catalog";
+
+export type ClassError = {
+  message: string;
+  classId?: string;
+};
