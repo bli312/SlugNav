@@ -311,7 +311,71 @@ test("leaderboard floors negative totals at 0 while preserving history entries",
   assert.equal(hist[0].points, -25);
 });
 
-test("rollback cleanly removes new objects and restores original schema", async () => {
+test("daily cap acquires transaction-scoped advisory lock per user and category", async () => {
+  await asUser(alice, "alice@ucsc.edu");
+  const {
+    rows: [place],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Lock Spot', 'bathroom', 37.0, -122.06) returning id",
+  );
+
+  await assert.rejects(
+    db.query("select public.lock_daily_points($1, 'add_comment')", [alice]),
+  );
+
+  await db.exec("begin");
+  await db.query(
+    "insert into public.place_comments (place_id, content) values ($1, 'Concurrent safe comment')",
+    [place.id],
+  );
+  await db.exec("reset role");
+  const {
+    rows: [lockRow],
+  } = await db.query(
+    "select count(*)::int as cnt from pg_locks where locktype = 'advisory' and objsubid = 1",
+  );
+  assert.ok(lockRow.cnt >= 1);
+  await db.exec("commit");
+
+  const {
+    rows: [afterCommitLock],
+  } = await db.query(
+    "select count(*)::int as cnt from pg_locks where locktype = 'advisory' and objsubid = 1",
+  );
+  assert.equal(afterCommitLock.cnt, 0);
+});
+
+test("rollback removes soft-deleted comments instead of exposing them publicly", async () => {
+  await asUser(alice, "alice@ucsc.edu");
+  const {
+    rows: [place],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('RB Spot', 'bathroom', 37.0, -122.06) returning id",
+  );
+  const {
+    rows: [deletedComment],
+  } = await db.query(
+    "insert into public.place_comments (place_id, content) values ($1, 'Private deleted root') returning id",
+    [place.id],
+  );
+  const {
+    rows: [activeComment],
+  } = await db.query(
+    "insert into public.place_comments (place_id, content) values ($1, 'Public live comment') returning id",
+    [place.id],
+  );
+
+  await asUser(bob, "bob@ucsc.edu");
+  const {
+    rows: [replyUnderDeleted],
+  } = await db.query(
+    "insert into public.place_comments (place_id, parent_id, content) values ($1, $2, 'Reply under deleted root') returning id",
+    [place.id, deletedComment.id],
+  );
+
+  await asUser(alice, "alice@ucsc.edu");
+  await db.query("select public.delete_own_comment($1)", [deletedComment.id]);
+
   await db.exec("reset role;");
   await db.exec(
     await sql("rollbacks/20261201000000_points_caps_and_comment_threading.rollback.sql"),
@@ -322,6 +386,17 @@ test("rollback cleanly removes new objects and restores original schema", async 
   );
   assert.equal(tables.length, 0);
 
+  await asUser(bob, "bob@ucsc.edu");
+  const { rows: visibleAfterRollback } = await db.query(
+    "select id from public.place_comments where id in ($1, $2, $3) order by id",
+    [deletedComment.id, activeComment.id, replyUnderDeleted.id],
+  );
+  assert.deepEqual(
+    visibleAfterRollback.map((r) => r.id),
+    [activeComment.id],
+  );
+
+  await db.exec("reset role;");
   await db.exec(
     await sql("migrations/20261201000000_points_caps_and_comment_threading.sql"),
   );

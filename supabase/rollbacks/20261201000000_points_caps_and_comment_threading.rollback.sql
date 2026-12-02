@@ -5,6 +5,12 @@ drop policy if exists comment_reports_read on public.comment_reports;
 drop table if exists public.comment_reports cascade;
 
 drop function if exists public.get_visible_place_comments(bigint);
+-- Permanently remove soft-deleted comments and orphaned replies under deleted roots
+-- before dropping deleted_at and restoring the unfiltered read policy.
+delete from public.place_comments
+where deleted_at is not null
+   or public.has_deleted_root_comment(id);
+
 drop policy if exists place_comments_read on public.place_comments;
 create policy place_comments_read on public.place_comments
   for select to authenticated using (true);
@@ -20,6 +26,7 @@ alter table public.place_comments
 drop function if exists public.get_user_points_history(integer);
 drop function if exists public.get_contribution_point_status(text, text);
 drop function if exists public.daily_category_points(uuid, text);
+drop function if exists public.lock_daily_points(uuid, text);
 drop index if exists public.user_points_user_category_date_idx;
 
 -- Restore original triggers from 20261117000000_leaderboard.sql

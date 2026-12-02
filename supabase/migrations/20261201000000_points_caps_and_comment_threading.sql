@@ -80,6 +80,30 @@ before insert or update on public.place_votes
 for each row
 execute function public.validate_place_vote();
 
+-- Internal helper: serialize concurrent daily cap checks per user + category
+create or replace function public.lock_daily_points(
+  p_user_id uuid,
+  p_category text
+)
+returns void
+language plpgsql
+volatile
+security definer
+set search_path = ''
+as $$
+begin
+  perform pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(
+      'daily_points:' || p_user_id::text || ':' || p_category,
+      0
+    )
+  );
+end;
+$$;
+
+revoke all on function public.lock_daily_points(uuid, text) from public, anon, authenticated;
+grant execute on function public.lock_daily_points(uuid, text) to service_role;
+
 -- Internal helper: total positive points earned today (UCSC Pacific Time) for a category
 create or replace function public.daily_category_points(
   p_user_id uuid,
@@ -87,7 +111,7 @@ create or replace function public.daily_category_points(
 )
 returns integer
 language sql
-stable
+volatile
 security definer
 set search_path = ''
 as $$
@@ -116,8 +140,9 @@ declare
   v_daily integer;
 begin
   if new.created_by is not null then
+    perform public.lock_daily_points(new.created_by, 'add_place');
     v_daily := public.daily_category_points(new.created_by, 'add_place');
-    if v_daily < 150 then
+    if v_daily + 50 <= 150 then
       insert into public.user_points (
         user_id, points, category, description, reference_type, reference_id, created_at
       )
@@ -155,8 +180,9 @@ as $$
 declare
   v_daily integer;
 begin
+  perform public.lock_daily_points(new.user_id, 'add_photo');
   v_daily := public.daily_category_points(new.user_id, 'add_photo');
-  if v_daily < 60 then
+  if v_daily + 20 <= 60 then
     insert into public.user_points (
       user_id, points, category, description, reference_type, reference_id, created_at
     )
@@ -206,8 +232,9 @@ begin
     return new;
   end if;
 
+  perform public.lock_daily_points(new.user_id, 'add_comment');
   v_daily := public.daily_category_points(new.user_id, 'add_comment');
-  if v_daily < 30 then
+  if v_daily + 10 <= 30 then
     insert into public.user_points (
       user_id, points, category, description, reference_type, reference_id, created_at
     )
@@ -248,8 +275,9 @@ begin
     raise exception 'Invalid vote option "%" or choice "%" for place', new.option_key, new.choice;
   end if;
 
+  perform public.lock_daily_points(new.user_id, 'add_vote');
   v_daily := public.daily_category_points(new.user_id, 'add_vote');
-  if v_daily < 25 then
+  if v_daily + 5 <= 25 then
     insert into public.user_points (
       user_id, points, category, description, reference_type, reference_id, created_at
     )
