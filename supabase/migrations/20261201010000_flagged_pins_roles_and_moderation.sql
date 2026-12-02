@@ -15,9 +15,7 @@ alter table public.moderators enable row level security;
 revoke all on public.moderators from public, anon, authenticated;
 grant all on public.moderators to service_role;
 
-insert into public.moderators (email, role)
-values ('bli312@ucsc.edu', 'owner'), ('dpham26@ucsc.edu', 'developer')
-on conflict (email) do nothing;
+-- Seed initial owner/developer moderators manually in Supabase SQL Editor rather than committing real emails.
 
 create or replace function public.current_user_email()
 returns text

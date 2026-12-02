@@ -176,6 +176,7 @@ export async function getMyPhotos(client: SupabaseClient): Promise<MyPhoto[]> {
     .from("place_photos")
     .select(`${photoColumns}, places(name)`)
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .order("created_at", { ascending: false });
   if (error) throw new Error("Could not load your photos.");
   const rows = (data ?? []) as Array<PhotoRow & { places: PlaceName }>;

@@ -235,12 +235,17 @@ function myPhotosClient({ userId = "student-1", rows = [] } = {}) {
           return {
             eq: (column, value) => {
               query.filters.push([column, value]);
-              return {
+              const chain = {
+                is: (isCol, isVal) => {
+                  query.filters.push([isCol, isVal]);
+                  return chain;
+                },
                 order: async (...args) => {
                   query.order = args;
                   return { data: rows, error: null };
                 },
               };
+              return chain;
             },
           };
         },
@@ -286,7 +291,10 @@ test("US-4.1-T-1 getMyPhotos returns only your photos, newest first, with place 
   const { client, query } = myPhotosClient({ rows });
   const photos = await getMyPhotos(client);
 
-  assert.deepEqual(query.filters, [["user_id", "student-1"]]);
+  assert.deepEqual(query.filters, [
+    ["user_id", "student-1"],
+    ["deleted_at", null],
+  ]);
   assert.deepEqual(query.order, ["created_at", { ascending: false }]);
   assert.match(query.columns, /places\(name\)/);
   assert.deepEqual(photos, [
