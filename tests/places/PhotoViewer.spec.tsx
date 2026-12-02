@@ -102,8 +102,9 @@ test("US-4.1-T-2 Close and the device back button both close the viewer", async 
 
   await rerender(<Viewer key="again" start={0} onClose={onClose} />);
   // React Native calls onRequestClose for the Android back button and Escape.
-  // The event reaches the viewer's Modal from inside it.
-  await fireEvent(shownPhoto(), "requestClose");
+  // The event reaches the viewer's Modal from inside it (the backdrop is a
+  // direct child, so it isn't blocked by the pass-through content layers).
+  await fireEvent(screen.getByTestId("photo-viewer-backdrop"), "requestClose");
   expect(onClose).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("1 of 3")).not.toBeOnTheScreen();
 });
@@ -180,4 +181,24 @@ test("swiping the photo left shows the next photo and right the previous", async
   await swipe(20, 90);
   expect(screen.getByText("2 of 3")).toBeOnTheScreen();
   jest.restoreAllMocks();
+});
+
+test("nothing around the photo can take a touch or drag before the photo's swipe handler", async () => {
+  await render(<Viewer start={0} />);
+  const swipeArea = screen.getByTestId("photo-swipe-area");
+  expect(swipeArea.props.onMoveShouldSetResponder).toEqual(
+    expect.any(Function),
+  );
+  // A pressable ancestor would claim the touch first (this broke web dragging).
+  for (let parent = swipeArea.parent; parent; parent = parent.parent) {
+    expect(parent.props.onStartShouldSetResponder).toBeUndefined();
+    expect(parent.props.onMoveShouldSetResponder).toBeUndefined();
+  }
+  // The backdrop is a sibling behind the content, not a wrapper around it.
+  const backdrop = screen.getByTestId("photo-viewer-backdrop");
+  let wrapsPhoto = false;
+  for (let parent = swipeArea.parent; parent; parent = parent.parent) {
+    if (parent === backdrop) wrapsPhoto = true;
+  }
+  expect(wrapsPhoto).toBe(false);
 });

@@ -67,22 +67,29 @@ export default function PhotoViewer({
 
   return (
     <Modal visible animationType="fade" onRequestClose={onClose}>
-      {/* Clicking the dark area around the photo closes the viewer. */}
-      <Pressable
-        testID="photo-viewer-backdrop"
-        accessible={false}
-        onPress={onClose}
-        style={styles.screen}
-      >
-        {/* Clicks on the photo and controls stay inside the viewer. */}
-        <Pressable accessible={false} onPress={() => {}} style={styles.content}>
-          <View style={styles.image} {...swipeHandlers}>
-            <Image
-              accessibilityLabel={`Photo ${position} of ${placeName}`}
-              source={{ uri: photo.url }}
-              resizeMode="contain"
+      <View style={styles.screen}>
+        {/* Behind the content, so it never takes gestures from the photo:
+            taps on the dark area fall through to it and close the viewer. */}
+        <Pressable
+          testID="photo-viewer-backdrop"
+          accessible={false}
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View pointerEvents="box-none" style={styles.content}>
+          <View pointerEvents="box-none" style={styles.image}>
+            <View
+              testID="photo-swipe-area"
               style={styles.fill}
-            />
+              {...swipeHandlers}
+            >
+              <Image
+                accessibilityLabel={`Photo ${position} of ${placeName}`}
+                source={{ uri: photo.url }}
+                resizeMode="contain"
+                style={styles.fill}
+              />
+            </View>
           </View>
           <Text style={styles.position}>{position}</Text>
           <View style={styles.controls}>
@@ -98,8 +105,8 @@ export default function PhotoViewer({
               onPress={() => onIndexChange(index + 1)}
             />
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
