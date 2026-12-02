@@ -40,15 +40,17 @@ export interface ThreadMessage {
 
 export interface PointAppeal {
   id: number;
-  pointEntryId: number;
+  pointEntryId: number | null;
   reason: string;
-  status: "pending" | "approved" | "rejected";
+  status: "pending" | "approved" | "rejected" | "resolved";
   reviewerReply: string | null;
   reviewedByName: string | null;
   reviewedAt: string | null;
   closedAt?: string | null;
   closedByName?: string | null;
   needsModeratorAttention?: boolean;
+  penaltyPoints?: number | null;
+  penaltyDescription?: string | null;
   messages?: ThreadMessage[];
   createdAt: string;
 }
@@ -310,7 +312,8 @@ export async function getMyPointAppeals(
     if (error || !Array.isArray(data)) return [];
     const appeals: PointAppeal[] = data.map((row: Record<string, unknown>) => ({
       id: Number(row.id),
-      pointEntryId: Number(row.point_entry_id),
+      pointEntryId:
+        row.point_entry_id != null ? Number(row.point_entry_id) : null,
       reason: String(row.reason ?? ""),
       status: (row.status as PointAppeal["status"]) ?? "pending",
       reviewerReply: (row.reviewer_reply as string | null) ?? null,
@@ -319,6 +322,9 @@ export async function getMyPointAppeals(
       closedAt: (row.closed_at as string | null) ?? null,
       closedByName: (row.closed_by_name as string | null) ?? null,
       needsModeratorAttention: Boolean(row.needs_moderator_attention),
+      penaltyPoints:
+        row.penalty_points != null ? Number(row.penalty_points) : null,
+      penaltyDescription: (row.penalty_description as string | null) ?? null,
       createdAt: String(row.created_at ?? ""),
     }));
 

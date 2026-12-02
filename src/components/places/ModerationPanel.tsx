@@ -10,6 +10,7 @@ import {
   type ModerationAppealItem,
   type ModerationHistoryItem,
   type ModerationQueueData,
+  type ModerationReportThread,
   type ModeratorRole,
 } from "./moderation";
 
@@ -114,7 +115,7 @@ export default function ModerationPanel({
   const [followupReplies, setFollowupReplies] = useState<Record<string, string>>(
     {},
   );
-  const [historyReplies, setHistoryReplies] = useState<Record<number, string>>(
+  const [historyReplies, setHistoryReplies] = useState<Record<string, string>>(
     {},
   );
 
@@ -699,17 +700,23 @@ export default function ModerationPanel({
                   </Text>
                 ))}
                 {appeal.closedAt ? (
-                  <View style={styles.actions}>
+                  appeal.status === "resolved" ? (
                     <Text style={typography.detail}>
-                      Closed by {appeal.closedByEmail ?? "moderator"}.
+                      Resolved when moderation action was undone.
                     </Text>
-                    <Button
-                      title="Reopen appeal"
-                      variant="secondary"
-                      accessibilityLabel={`Reopen appeal ${appeal.appealId}`}
-                      onPress={() => void onReopenAppeal?.(appeal.appealId)}
-                    />
-                  </View>
+                  ) : (
+                    <View style={styles.actions}>
+                      <Text style={typography.detail}>
+                        Closed by {appeal.closedByEmail ?? "moderator"}.
+                      </Text>
+                      <Button
+                        title="Reopen appeal"
+                        variant="secondary"
+                        accessibilityLabel={`Reopen appeal ${appeal.appealId}`}
+                        onPress={() => void onReopenAppeal?.(appeal.appealId)}
+                      />
+                    </View>
+                  )
                 ) : (
                   <View style={styles.addModForm}>
                     <TextInput
@@ -784,10 +791,20 @@ export default function ModerationPanel({
           />
         ) : (
           history.map((item) => {
-            const firstReportId = item.reportIds?.[0];
-            const canAppendReply =
-              firstReportId != null && item.anyOpenReport !== false;
-            const hReply = historyReplies[item.id] ?? "";
+            const threads: ModerationReportThread[] =
+              item.reportThreads && item.reportThreads.length > 0
+                ? item.reportThreads
+                : (item.reportIds ?? []).map((rid, idx) => ({
+                    reportId: rid,
+                    reporterName:
+                      (item.reportIds?.length ?? 0) > 1
+                        ? `Reporter #${idx + 1}`
+                        : "Reporter",
+                    closedAt:
+                      item.anyOpenReport === false ? item.createdAt : null,
+                    messages: idx === 0 ? item.messages : undefined,
+                  }));
+            const multiThread = threads.length > 1;
             return (
               <View key={item.id} style={styles.card}>
                 <Text style={typography.title}>
@@ -803,12 +820,6 @@ export default function ModerationPanel({
                     Penalty applied: {item.penaltyPoints} pts
                   </Text>
                 )}
-                {(item.messages ?? []).map((msg) => (
-                  <Text key={msg.id} style={typography.detail}>
-                    {formatThreadSender(msg.senderLabel, msg.senderRole)}:{" "}
-                    {msg.body}
-                  </Text>
-                ))}
                 {item.undoneAt ? (
                   <Text style={styles.statusText}>
                     Undone by {item.undoneByEmail ?? "moderator"}
@@ -823,65 +834,92 @@ export default function ModerationPanel({
                     />
                   </View>
                 ) : null}
-                {canAppendReply ? (
-                  <View style={styles.addModForm}>
-                    <TextInput
-                      accessibilityLabel={`Append reply for history ${item.id}`}
-                      placeholder="Append reply to reporter..."
-                      placeholderTextColor={colors.muted}
-                      style={surfaces.input}
-                      value={hReply}
-                      onChangeText={(text) =>
-                        setHistoryReplies((prev) => ({
-                          ...prev,
-                          [item.id]: text,
-                        }))
-                      }
-                    />
-                    <View style={styles.actions}>
-                      <Button
-                        title="Send reply"
-                        accessibilityLabel={`Send reply for history ${item.id}`}
-                        disabled={!hReply.trim()}
-                        onPress={() => {
-                          void onReplyReport?.(
-                            item.targetType,
-                            firstReportId!,
-                            hReply.trim(),
-                          ).then(() =>
-                            setHistoryReplies((prev) => ({
-                              ...prev,
-                              [item.id]: "",
-                            })),
-                          );
-                        }}
-                      />
-                      <Button
-                        title="Close thread"
-                        variant="secondary"
-                        accessibilityLabel={`Close thread for history ${item.id}`}
-                        onPress={() =>
-                          void onCloseReport?.(
-                            item.targetType,
-                            firstReportId!,
-                          )
-                        }
-                      />
+                {threads.map((thread) => {
+                  const draftKey = `${item.id}-${thread.reportId}`;
+                  const hReply = historyReplies[draftKey] ?? "";
+                  const labelSuffix = multiThread
+                    ? `history ${item.id} report ${thread.reportId}`
+                    : `history ${item.id}`;
+                  const threadMsgs = thread.messages ?? [];
+                  return (
+                    <View key={thread.reportId} style={styles.addModForm}>
+                      {multiThread && (
+                        <Text style={typography.detail}>
+                          Thread: {thread.reporterName}
+                          {thread.reason ? ` (${thread.reason})` : ""}
+                        </Text>
+                      )}
+                      {threadMsgs.map((msg) => (
+                        <Text key={msg.id} style={typography.detail}>
+                          {formatThreadSender(msg.senderLabel, msg.senderRole)}:{" "}
+                          {msg.body}
+                        </Text>
+                      ))}
+                      {thread.closedAt == null ? (
+                        <View style={styles.addModForm}>
+                          <TextInput
+                            accessibilityLabel={`Append reply for ${labelSuffix}`}
+                            placeholder="Append reply to reporter..."
+                            placeholderTextColor={colors.muted}
+                            style={surfaces.input}
+                            value={hReply}
+                            onChangeText={(text) =>
+                              setHistoryReplies((prev) => ({
+                                ...prev,
+                                [draftKey]: text,
+                              }))
+                            }
+                          />
+                          <View style={styles.actions}>
+                            <Button
+                              title="Send reply"
+                              accessibilityLabel={`Send reply for ${labelSuffix}`}
+                              disabled={!hReply.trim()}
+                              onPress={() => {
+                                void onReplyReport?.(
+                                  item.targetType,
+                                  thread.reportId,
+                                  hReply.trim(),
+                                ).then(() =>
+                                  setHistoryReplies((prev) => ({
+                                    ...prev,
+                                    [draftKey]: "",
+                                  })),
+                                );
+                              }}
+                            />
+                            <Button
+                              title="Close thread"
+                              variant="secondary"
+                              accessibilityLabel={`Close thread for ${labelSuffix}`}
+                              onPress={() =>
+                                void onCloseReport?.(
+                                  item.targetType,
+                                  thread.reportId,
+                                )
+                              }
+                            />
+                          </View>
+                        </View>
+                      ) : (
+                        <View style={styles.actions}>
+                          <Text style={typography.detail}>Thread closed.</Text>
+                          <Button
+                            title="Reopen thread"
+                            variant="secondary"
+                            accessibilityLabel={`Reopen thread for ${labelSuffix}`}
+                            onPress={() =>
+                              void onReopenReport?.(
+                                item.targetType,
+                                thread.reportId,
+                              )
+                            }
+                          />
+                        </View>
+                      )}
                     </View>
-                  </View>
-                ) : firstReportId != null ? (
-                  <View style={styles.actions}>
-                    <Text style={typography.detail}>Thread closed.</Text>
-                    <Button
-                      title="Reopen thread"
-                      variant="secondary"
-                      accessibilityLabel={`Reopen thread for history ${item.id}`}
-                      onPress={() =>
-                        void onReopenReport?.(item.targetType, firstReportId!)
-                      }
-                    />
-                  </View>
-                ) : null}
+                  );
+                })}
               </View>
             );
           })

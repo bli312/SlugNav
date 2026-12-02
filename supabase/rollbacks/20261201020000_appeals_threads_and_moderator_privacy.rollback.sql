@@ -684,4 +684,207 @@ $$;
 revoke all on function public.undo_moderation_action(bigint) from public, anon;
 grant execute on function public.undo_moderation_action(bigint) to authenticated, service_role;
 
+create or replace function public.get_place_report_summaries()
+returns table (
+  place_id bigint,
+  total_reports bigint,
+  reason text,
+  reason_count bigint
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with pending as (
+    select pr.place_id, pr.reason
+    from public.place_reports pr
+    join public.places p on p.id = pr.place_id
+    where pr.status = 'pending'
+      and p.deleted_at is null
+  ),
+  totals as (
+    select p.place_id, count(*)::bigint as total_reports
+    from pending p
+    group by p.place_id
+  ),
+  by_reason as (
+    select p.place_id, p.reason, count(*)::bigint as reason_count
+    from pending p
+    group by p.place_id, p.reason
+  )
+  select br.place_id, t.total_reports, br.reason, br.reason_count
+  from by_reason br
+  join totals t on t.place_id = br.place_id
+  order by br.place_id asc, br.reason_count desc, br.reason asc;
+$$;
+
+revoke all on function public.get_place_report_summaries() from public, anon;
+grant execute on function public.get_place_report_summaries() to authenticated, service_role;
+
+create or replace function public.get_reported_places_for_moderation()
+returns table (
+  place_id bigint,
+  place_name text,
+  place_type text,
+  report_count bigint,
+  reasons_summary text,
+  latest_reported_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_moderator() then
+    raise exception 'Only moderators can view the moderation queue.';
+  end if;
+
+  return query
+  with reason_counts as (
+    select pr.place_id, pr.reason, count(*)::bigint as cnt, max(pr.created_at) as max_created
+    from public.place_reports pr
+    where pr.status = 'pending'
+    group by pr.place_id, pr.reason
+  ),
+  aggregated as (
+    select
+      rc.place_id,
+      sum(rc.cnt)::bigint as report_count,
+      string_agg(rc.reason || ' (' || rc.cnt || ')', ', ' order by rc.cnt desc, rc.reason asc) as reasons_summary,
+      max(rc.max_created) as latest_reported_at
+    from reason_counts rc
+    group by rc.place_id
+  )
+  select p.id as place_id, p.name as place_name, p.type as place_type,
+         a.report_count, a.reasons_summary, a.latest_reported_at
+  from aggregated a
+  join public.places p on p.id = a.place_id
+  where p.deleted_at is null
+  order by a.report_count desc, a.latest_reported_at desc;
+end;
+$$;
+
+revoke all on function public.get_reported_places_for_moderation() from public, anon;
+grant execute on function public.get_reported_places_for_moderation() to authenticated, service_role;
+
+create or replace function public.get_reported_comments_for_moderation()
+returns table (
+  comment_id bigint,
+  place_id bigint,
+  place_name text,
+  content text,
+  author_name text,
+  report_count bigint,
+  reasons_summary text,
+  latest_reported_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_moderator() then
+    raise exception 'Only moderators can view the moderation queue.';
+  end if;
+
+  return query
+  with reason_counts as (
+    select cr.comment_id, cr.reason, count(*)::bigint as cnt, max(cr.created_at) as max_created
+    from public.comment_reports cr
+    where cr.status = 'pending'
+    group by cr.comment_id, cr.reason
+  ),
+  aggregated as (
+    select
+      rc.comment_id,
+      sum(rc.cnt)::bigint as report_count,
+      string_agg(rc.reason || ' (' || rc.cnt || ')', ', ' order by rc.cnt desc, rc.reason asc) as reasons_summary,
+      max(rc.max_created) as latest_reported_at
+    from reason_counts rc
+    group by rc.comment_id
+  )
+  select
+    pc.id as comment_id,
+    pc.place_id,
+    p.name as place_name,
+    pc.content,
+    coalesce(prof.display_name, 'Slug ' || substring(replace(pc.user_id::text, '-', ''), 1, 4)) as author_name,
+    a.report_count,
+    a.reasons_summary,
+    a.latest_reported_at
+  from aggregated a
+  join public.place_comments pc on pc.id = a.comment_id
+  join public.places p on p.id = pc.place_id
+  left join public.user_profiles prof on prof.user_id = pc.user_id
+  where pc.deleted_at is null
+    and p.deleted_at is null
+  order by a.report_count desc, a.latest_reported_at desc;
+end;
+$$;
+
+revoke all on function public.get_reported_comments_for_moderation() from public, anon;
+grant execute on function public.get_reported_comments_for_moderation() to authenticated, service_role;
+
+create or replace function public.get_reported_photos_for_moderation()
+returns table (
+  photo_id bigint,
+  place_id bigint,
+  place_name text,
+  storage_path text,
+  author_name text,
+  report_count bigint,
+  reasons_summary text,
+  latest_reported_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_moderator() then
+    raise exception 'Only moderators can view the moderation queue.';
+  end if;
+
+  return query
+  with reason_counts as (
+    select phr.photo_id, phr.reason, count(*)::bigint as cnt, max(phr.created_at) as max_created
+    from public.photo_reports phr
+    where phr.status = 'pending'
+    group by phr.photo_id, phr.reason
+  ),
+  aggregated as (
+    select
+      rc.photo_id,
+      sum(rc.cnt)::bigint as report_count,
+      string_agg(rc.reason || ' (' || rc.cnt || ')', ', ' order by rc.cnt desc, rc.reason asc) as reasons_summary,
+      max(rc.max_created) as latest_reported_at
+    from reason_counts rc
+    group by rc.photo_id
+  )
+  select
+    pp.id as photo_id,
+    pp.place_id,
+    p.name as place_name,
+    pp.storage_path,
+    coalesce(prof.display_name, 'Slug ' || substring(replace(pp.user_id::text, '-', ''), 1, 4)) as author_name,
+    a.report_count,
+    a.reasons_summary,
+    a.latest_reported_at
+  from aggregated a
+  join public.place_photos pp on pp.id = a.photo_id
+  join public.places p on p.id = pp.place_id
+  left join public.user_profiles prof on prof.user_id = pp.user_id
+  where pp.deleted_at is null
+    and p.deleted_at is null
+  order by a.report_count desc, a.latest_reported_at desc;
+end;
+$$;
+
+revoke all on function public.get_reported_photos_for_moderation() from public, anon;
+grant execute on function public.get_reported_photos_for_moderation() to authenticated, service_role;
+
 commit;

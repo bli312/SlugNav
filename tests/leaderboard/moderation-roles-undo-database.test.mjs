@@ -1167,3 +1167,203 @@ test("US-4.10-T-2 AC6 AC7 AC8: fixes all security, RLS, daily cap backdating, em
   );
   await fullRollbackDb.close();
 });
+
+test("US-4.10-T-2 AC9: protects appeal privacy, second removal penalties, undo appeal preservation, atomic appeal decisions, multi-reporter history threads, and closed report map flags", async () => {
+  // 1 & 2 & 4. Appeal reply privacy, atomic single decision, and second removal penalty after approval
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [place],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Restorable Fountain', 'water_fountain', 37.0, -122.06) returning id",
+  );
+  // Three reporters flag the place; reporterId closes and re-reports later too
+  await asUser(reporterId, "reporter@ucsc.edu");
+  const {
+    rows: [rep1],
+  } = await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'closed') returning id",
+    [place.id],
+  );
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'inaccurate')",
+    [place.id],
+  );
+  await asUser(ownerId, "bli312@ucsc.edu");
+  const {
+    rows: [rep3],
+  } = await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'closed') returning id",
+    [place.id],
+  );
+
+  // Moderator removes place #1 (-25 penalty, +50 revoked)
+  await asUser(devId, "dpham26@ucsc.edu");
+  await db.query("select public.moderate_remove_place($1, 'Temporarily removed')", [
+    place.id,
+  ]);
+
+  // Verify history exposes per-reporter threads and closing one keeps the others open
+  const { rows: histMulti } = await db.query(
+    "select * from public.get_moderation_history('all', 20)",
+  );
+  const placeHist = histMulti.find((h) => h.target_id === place.id);
+  assert.ok(placeHist);
+  assert.equal(placeHist.report_threads.length, 3);
+  await db.query("select public.close_report('place', $1)", [rep1.id]);
+  const { rows: histAfterOneClose } = await db.query(
+    "select * from public.get_moderation_history('all', 20)",
+  );
+  const afterOneClose = histAfterOneClose.find((h) => h.target_id === place.id);
+  assert.equal(afterOneClose.any_open_report, true);
+  assert.ok(afterOneClose.report_threads[0].closed_at);
+  assert.equal(afterOneClose.report_threads[1].closed_at, null);
+  assert.equal(afterOneClose.report_threads[2].report_id, rep3.id);
+
+  // Student appeals first removal
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [firstPenalty],
+  } = await db.query(
+    "select id from public.user_points where user_id = $1 and reference_type = 'place_penalty'",
+    [studentId],
+  );
+  const {
+    rows: [{ submit_point_appeal: appeal1Id }],
+  } = await db.query("select public.submit_point_appeal($1, 'Real fountain!')", [
+    firstPenalty.id,
+  ]);
+
+  // Developer approves appeal with private appeal reply
+  await asUser(devId, "dpham26@ucsc.edu");
+  await db.query(
+    "select public.review_point_appeal($1, 'approved', 'Private appeal explanation')",
+    [appeal1Id],
+  );
+
+  // Second moderator cannot overwrite the approved decision with 'rejected'
+  await asUser(ownerId, "bli312@ucsc.edu");
+  await assert.rejects(
+    db.query(
+      "select public.review_point_appeal($1, 'rejected', 'Conflicting decision')",
+      [appeal1Id],
+    ),
+    /already been reviewed/,
+  );
+
+  // Reporters do NOT receive the private appeal explanation in moderation_reply
+  await asUser(reporterId, "reporter@ucsc.edu");
+  const { rows: repReadAfterAppeal } = await db.query(
+    "select status, moderation_reply from public.place_reports where id = $1",
+    [rep1.id],
+  );
+  assert.equal(repReadAfterAppeal[0].status, "dismissed");
+  assert.equal(repReadAfterAppeal[0].moderation_reply, "Temporarily removed");
+
+  // Re-report restored place (reporterId whose first report was closed) and remove it a SECOND time -> new -25 penalty applied (not skipped)
+  await asUser(reporterId, "reporter@ucsc.edu");
+  await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'inaccurate')",
+    [place.id],
+  );
+  await asUser(devId, "dpham26@ucsc.edu");
+  await db.query("select public.moderate_remove_place($1)", [place.id]);
+
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [rankAfterSecondRemoval],
+  } = await db.query("select * from public.get_user_rank($1)", [studentId]);
+  assert.equal(Number(rankAfterSecondRemoval.total_points), 0); // -25 + 25 - 25 = -25 -> floored at 0
+
+  const { rows: twoPenalties } = await db.query(
+    "select id from public.user_points where user_id = $1 and reference_type = 'place_penalty' order by id asc",
+    [studentId],
+  );
+  assert.equal(twoPenalties.length, 2);
+
+  // Student submits an appeal on the SECOND penalty
+  const {
+    rows: [{ submit_point_appeal: appeal2Id }],
+  } = await db.query("select public.submit_point_appeal($1, 'Second appeal')", [
+    twoPenalties[1].id,
+  ]);
+  await db.query("select public.reply_to_point_appeal($1, 'Still valid!')", [
+    appeal2Id,
+  ]);
+
+  // 3. Moderator undoes second removal -> appeal & messages preserved and marked resolved!
+  await asUser(devId, "dpham26@ucsc.edu");
+  const { rows: histForUndo } = await db.query(
+    "select * from public.get_moderation_history('all', 20)",
+  );
+  const secondAction = histForUndo.find((h) => h.target_id === place.id);
+  await db.query("select public.undo_moderation_action($1)", [secondAction.id]);
+
+  await asUser(studentId, "student@ucsc.edu");
+  const { rows: myAppealsAfterUndo } = await db.query(
+    "select id, status, closed_at, point_entry_id from public.get_my_point_appeals()",
+  );
+  const preservedAppeal = myAppealsAfterUndo.find((a) => a.id === appeal2Id);
+  assert.ok(preservedAppeal);
+  assert.equal(preservedAppeal.status, "resolved");
+  assert.ok(preservedAppeal.closed_at);
+  assert.equal(preservedAppeal.point_entry_id, null);
+
+  const { rows: preservedMsgs } = await db.query(
+    "select body from public.appeal_messages where appeal_id = $1 order by id asc",
+    [appeal2Id],
+  );
+  assert.ok(preservedMsgs.some((m) => m.body === "Second appeal"));
+  assert.ok(preservedMsgs.some((m) => m.body === "Still valid!"));
+  assert.ok(
+    preservedMsgs.some((m) => m.body.includes("Moderation action was undone")),
+  );
+
+  // Appeal history still shows the undone appeal in moderation even with point_entry_id NULL
+  await asUser(devId, "dpham26@ucsc.edu");
+  const { rows: modAppealHist } = await db.query(
+    "select appeal_id, status from public.get_appeal_history_for_moderation('all', 20)",
+  );
+  assert.ok(
+    modAppealHist.some(
+      (a) => a.appeal_id === appeal2Id && a.status === "resolved",
+    ),
+  );
+
+  // 6. Closed pending reports do not count toward map flag summaries
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [flagPlace],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Flag Check Spot', 'bathroom', 37.05, -122.06) returning id",
+  );
+  await asUser(reporterId, "reporter@ucsc.edu");
+  const {
+    rows: [closedPendingReport],
+  } = await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'closed') returning id",
+    [flagPlace.id],
+  );
+  // Moderator closes this pending report; reporter submits another
+  await asUser(devId, "dpham26@ucsc.edu");
+  await db.query("select public.close_report('place', $1)", [
+    closedPendingReport.id,
+  ]);
+  await asUser(reporterId, "reporter@ucsc.edu");
+  await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'closed')",
+    [flagPlace.id],
+  );
+  await asUser(reviewerId, "reviewer@ucsc.edu");
+  await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'closed')",
+    [flagPlace.id],
+  );
+
+  const { rows: flagSummaries } = await db.query(
+    "select total_reports from public.get_place_report_summaries() where place_id = $1",
+    [flagPlace.id],
+  );
+  // Only 2 open pending reports (closed one excluded), not 3!
+  assert.equal(Number(flagSummaries[0].total_reports), 2);
+});

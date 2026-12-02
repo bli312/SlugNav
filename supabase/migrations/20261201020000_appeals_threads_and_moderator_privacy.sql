@@ -61,15 +61,20 @@ alter table public.moderators
     )
   );
 
--- 3. Penalty appeals table (one appeal per negative penalty entry)
+-- 3. Penalty appeals table (one active/original appeal per penalty entry; preserved if undone)
 create table if not exists public.point_appeals (
   id bigint generated always as identity primary key,
-  point_entry_id bigint not null references public.user_points(id) on delete cascade,
+  point_entry_id bigint references public.user_points(id) on delete set null,
+  moderation_action_id bigint references public.moderation_actions(id) on delete set null,
+  target_type text check (target_type is null or target_type in ('place', 'comment', 'photo')),
+  target_id bigint,
+  penalty_points integer,
+  penalty_description text,
   user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   reason text not null check (
     btrim(reason, E' \t\n\r') <> '' and length(btrim(reason)) <= 500
   ),
-  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected')),
+  status text not null default 'pending' check (status in ('pending', 'approved', 'rejected', 'resolved')),
   reviewer_reply text check (reviewer_reply is null or length(btrim(reviewer_reply)) <= 500),
   reviewed_by uuid references auth.users(id) on delete set null,
   reviewed_by_email text,
@@ -323,8 +328,10 @@ as $$
 declare
   v_uid uuid := (select auth.uid());
   v_reason text := btrim(coalesce(p_reason, ''), E' \t\n\r');
-  v_points integer;
-  v_owner uuid;
+  v_penalty_row public.user_points%rowtype;
+  v_target_type text;
+  v_target_id bigint;
+  v_action_id bigint;
   v_appeal_id bigint;
   v_display text;
 begin
@@ -338,20 +345,57 @@ begin
     raise exception 'Appeal explanation must be 500 characters or fewer.';
   end if;
 
-  select up.user_id, up.points
-  into v_owner, v_points
+  select *
+  into v_penalty_row
   from public.user_points up
   where up.id = p_point_entry_id;
 
-  if not found or v_owner is distinct from v_uid then
+  if not found or v_penalty_row.user_id is distinct from v_uid then
     raise exception 'Penalty entry not found.';
   end if;
-  if v_points >= 0 then
+  if v_penalty_row.points >= 0 then
     raise exception 'Only negative penalty entries can be appealed.';
   end if;
 
-  insert into public.point_appeals (point_entry_id, user_id, reason, needs_moderator_attention)
-  values (p_point_entry_id, v_uid, v_reason, true)
+  v_target_type := case v_penalty_row.reference_type
+    when 'place_penalty' then 'place'
+    when 'comment_penalty' then 'comment'
+    when 'photo_penalty' then 'photo'
+    else null
+  end;
+
+  if v_target_type is not null and v_penalty_row.reference_id ~ '^[0-9]+$' then
+    select ma.id, ma.target_id
+    into v_action_id, v_target_id
+    from public.moderation_actions ma
+    where ma.id = v_penalty_row.reference_id::bigint
+      and ma.target_type = v_target_type
+      and ma.target_owner_id = v_uid
+      and ma.action_type = 'remove'
+    limit 1;
+
+    if v_action_id is null then
+      v_target_id := v_penalty_row.reference_id::bigint;
+      select ma.id
+      into v_action_id
+      from public.moderation_actions ma
+      where ma.target_type = v_target_type
+        and ma.target_id = v_target_id
+        and ma.action_type = 'remove'
+        and ma.undone_at is null
+      order by ma.created_at desc, ma.id desc
+      limit 1;
+    end if;
+  end if;
+
+  insert into public.point_appeals (
+    point_entry_id, moderation_action_id, target_type, target_id,
+    penalty_points, penalty_description, user_id, reason, needs_moderator_attention
+  )
+  values (
+    p_point_entry_id, v_action_id, v_target_type, v_target_id,
+    v_penalty_row.points, v_penalty_row.description, v_uid, v_reason, true
+  )
   returning id into v_appeal_id;
 
   select coalesce(
@@ -472,14 +516,7 @@ begin
     raise exception 'Reply must be 500 characters or fewer.';
   end if;
 
-  select * into v_appeal from public.point_appeals where id = p_appeal_id;
-  if not found then
-    raise exception 'Appeal not found.';
-  end if;
-  if v_appeal.closed_at is not null then
-    raise exception 'This appeal has been closed.';
-  end if;
-
+  -- Accept a decision atomically only while the appeal is still open and pending
   update public.point_appeals
   set status = v_decision,
       reviewer_reply = coalesce(v_reply, reviewer_reply),
@@ -487,7 +524,21 @@ begin
       reviewed_by_email = v_actor_email,
       reviewed_at = now(),
       needs_moderator_attention = false
-  where id = p_appeal_id;
+  where id = p_appeal_id
+    and closed_at is null
+    and status = 'pending'
+  returning * into v_appeal;
+
+  if not found then
+    select * into v_appeal from public.point_appeals where id = p_appeal_id;
+    if not found then
+      raise exception 'Appeal not found.';
+    elsif v_appeal.closed_at is not null then
+      raise exception 'This appeal has been closed.';
+    else
+      raise exception 'This appeal has already been reviewed (%).', v_appeal.status;
+    end if;
+  end if;
 
   if v_reply is not null then
     insert into public.appeal_messages (appeal_id, sender_user_id, sender_role, sender_label, body)
@@ -495,82 +546,110 @@ begin
   end if;
 
   if v_decision = 'approved' then
-    select * into v_penalty_row from public.user_points where id = v_appeal.point_entry_id;
-    if found then
-      v_target_type := case v_penalty_row.reference_type
+    if v_appeal.point_entry_id is not null then
+      select * into v_penalty_row from public.user_points where id = v_appeal.point_entry_id;
+    end if;
+
+    v_target_type := coalesce(
+      v_appeal.target_type,
+      case v_penalty_row.reference_type
         when 'place_penalty' then 'place'
         when 'comment_penalty' then 'comment'
         when 'photo_penalty' then 'photo'
         else null
-      end;
-      if v_penalty_row.reference_id ~ '^[0-9]+$' then
-        v_target_id := v_penalty_row.reference_id::bigint;
-      end if;
+      end
+    );
 
+    if v_appeal.moderation_action_id is not null then
+      select * into v_action
+      from public.moderation_actions
+      where id = v_appeal.moderation_action_id;
+    elsif v_target_type is not null and v_penalty_row.reference_id ~ '^[0-9]+$' then
+      select * into v_action
+      from public.moderation_actions
+      where id = v_penalty_row.reference_id::bigint
+        and target_type = v_target_type
+        and target_owner_id = v_appeal.user_id
+        and action_type = 'remove'
+      limit 1;
+
+      if v_action.id is null then
+        select * into v_action
+        from public.moderation_actions
+        where target_type = v_target_type
+          and target_id = v_penalty_row.reference_id::bigint
+          and action_type = 'remove'
+          and undone_at is null
+        order by created_at desc, id desc
+        limit 1;
+      end if;
+    end if;
+
+    v_target_id := coalesce(
+      v_action.target_id,
+      v_appeal.target_id,
+      case
+        when v_penalty_row.reference_id ~ '^[0-9]+$' then v_penalty_row.reference_id::bigint
+        else null
+      end
+    );
+
+    if coalesce(v_penalty_row.points, v_appeal.penalty_points, 0) < 0 then
       insert into public.user_points (
         user_id, points, category, description, reference_type, reference_id
       )
       values (
         v_appeal.user_id,
-        abs(v_penalty_row.points),
+        abs(coalesce(v_penalty_row.points, v_appeal.penalty_points)),
         'appeal_refund',
         'Appeal approved: penalty refunded',
         'appeal_refund',
         p_appeal_id::text
       )
       on conflict (user_id, reference_type, reference_id) do nothing;
+    end if;
 
-      if v_target_type is not null and v_target_id is not null then
-        select * into v_action
-        from public.moderation_actions
-        where target_type = v_target_type
-          and target_id = v_target_id
-          and action_type = 'remove'
-          and undone_at is null
-        order by created_at desc, id desc
-        limit 1;
+    if v_target_type is not null and v_target_id is not null and (v_action.id is null or v_action.undone_at is null) then
+      if v_target_type = 'place' then
+        update public.places set deleted_at = null, deleted_reason = null where id = v_target_id;
+        update public.place_reports
+        set status = 'dismissed', reviewed_by = v_actor_uid, reviewed_by_email = v_actor_email,
+            reviewed_at = now()
+        where place_id = v_target_id and status = 'approved';
+      elsif v_target_type = 'comment' then
+        update public.place_comments set deleted_at = null, deleted_reason = null where id = v_target_id;
+        update public.comment_reports
+        set status = 'dismissed', reviewed_by = v_actor_uid, reviewed_by_email = v_actor_email,
+            reviewed_at = now()
+        where comment_id = v_target_id and status = 'approved';
+      elsif v_target_type = 'photo' then
+        update public.place_photos set deleted_at = null, deleted_reason = null where id = v_target_id;
+        update public.photo_reports
+        set status = 'dismissed', reviewed_by = v_actor_uid, reviewed_by_email = v_actor_email,
+            reviewed_at = now()
+        where photo_id = v_target_id and status = 'approved';
+      end if;
 
-        if v_target_type = 'place' then
-          update public.places set deleted_at = null, deleted_reason = null where id = v_target_id;
-          update public.place_reports
-          set status = 'dismissed', reviewed_by = v_actor_uid, reviewed_by_email = v_actor_email,
-              reviewed_at = now(), moderation_reply = coalesce(v_reply, moderation_reply)
-          where place_id = v_target_id and status = 'approved';
-        elsif v_target_type = 'comment' then
-          update public.place_comments set deleted_at = null, deleted_reason = null where id = v_target_id;
-          update public.comment_reports
-          set status = 'dismissed', reviewed_by = v_actor_uid, reviewed_by_email = v_actor_email,
-              reviewed_at = now(), moderation_reply = coalesce(v_reply, moderation_reply)
-          where comment_id = v_target_id and status = 'approved';
-        elsif v_target_type = 'photo' then
-          update public.place_photos set deleted_at = null, deleted_reason = null where id = v_target_id;
-          update public.photo_reports
-          set status = 'dismissed', reviewed_by = v_actor_uid, reviewed_by_email = v_actor_email,
-              reviewed_at = now(), moderation_reply = coalesce(v_reply, moderation_reply)
-          where photo_id = v_target_id and status = 'approved';
+      if v_action.id is not null then
+        if v_action.original_points_category is not null and v_action.original_points > 0 then
+          insert into public.user_points (
+            user_id, points, category, description, reference_type, reference_id, created_at
+          )
+          values (
+            v_appeal.user_id,
+            v_action.original_points,
+            v_action.original_points_category,
+            v_action.original_points_description,
+            v_target_type,
+            v_target_id::text,
+            coalesce(v_action.original_points_created_at, v_action.created_at, now())
+          )
+          on conflict (user_id, reference_type, reference_id) do nothing;
         end if;
 
-        if v_action.id is not null then
-          if v_action.original_points_category is not null and v_action.original_points > 0 then
-            insert into public.user_points (
-              user_id, points, category, description, reference_type, reference_id, created_at
-            )
-            values (
-              v_appeal.user_id,
-              v_action.original_points,
-              v_action.original_points_category,
-              v_action.original_points_description,
-              v_target_type,
-              v_target_id::text,
-              coalesce(v_action.original_points_created_at, v_action.created_at, now())
-            )
-            on conflict (user_id, reference_type, reference_id) do nothing;
-          end if;
-
-          update public.moderation_actions
-          set undone_at = now(), undone_by_email = v_actor_email
-          where id = v_action.id;
-        end if;
+        update public.moderation_actions
+        set undone_at = now(), undone_by_email = v_actor_email
+        where id = v_action.id;
       end if;
     end if;
   end if;
@@ -625,10 +704,11 @@ begin
   set closed_at = null,
       closed_by_email = null
   where id = p_appeal_id
-    and closed_at is not null;
+    and closed_at is not null
+    and status <> 'resolved';
 
   if not found then
-    raise exception 'Closed appeal not found.';
+    raise exception 'Closed appeal not found or already resolved by undo.';
   end if;
 end;
 $$;
@@ -636,6 +716,7 @@ $$;
 revoke all on function public.reopen_point_appeal(bigint) from public, anon;
 grant execute on function public.reopen_point_appeal(bigint) to authenticated, service_role;
 
+drop function if exists public.get_my_point_appeals();
 create or replace function public.get_my_point_appeals()
 returns table (
   id bigint,
@@ -648,7 +729,9 @@ returns table (
   closed_at timestamptz,
   closed_by_name text,
   needs_moderator_attention boolean,
-  created_at timestamptz
+  created_at timestamptz,
+  penalty_points integer,
+  penalty_description text
 )
 language sql
 stable
@@ -680,8 +763,11 @@ as $$
       )
     end as closed_by_name,
     pa.needs_moderator_attention,
-    pa.created_at
+    pa.created_at,
+    coalesce(up.points, pa.penalty_points) as penalty_points,
+    coalesce(up.description, pa.penalty_description) as penalty_description
   from public.point_appeals pa
+  left join public.user_points up on up.id = pa.point_entry_id
   left join public.moderators rm on lower(rm.email) = lower(coalesce(pa.reviewed_by_email, ''))
   left join public.moderators cm on lower(cm.email) = lower(coalesce(pa.closed_by_email, ''))
   where pa.user_id = (select auth.uid())
@@ -726,18 +812,26 @@ begin
       prof.display_name,
       'Slug ' || substring(replace(pa.user_id::text, '-', ''), 1, 4)
     ) as appellant_name,
-    up.points as penalty_points,
-    up.description as penalty_description,
-    case up.reference_type
-      when 'place_penalty' then 'place'
-      when 'comment_penalty' then 'comment'
-      when 'photo_penalty' then 'photo'
-      else up.reference_type
-    end as target_type,
-    case
-      when up.reference_id ~ '^[0-9]+$' then up.reference_id::bigint
-      else null::bigint
-    end as target_id,
+    coalesce(up.points, pa.penalty_points, 0) as penalty_points,
+    coalesce(up.description, pa.penalty_description, 'Moderation penalty') as penalty_description,
+    coalesce(
+      pa.target_type,
+      ma.target_type,
+      case up.reference_type
+        when 'place_penalty' then 'place'
+        when 'comment_penalty' then 'comment'
+        when 'photo_penalty' then 'photo'
+        else up.reference_type
+      end
+    ) as target_type,
+    coalesce(
+      pa.target_id,
+      ma.target_id,
+      case
+        when up.reference_id ~ '^[0-9]+$' then up.reference_id::bigint
+        else null::bigint
+      end
+    ) as target_id,
     pa.reason as appeal_reason,
     pa.status,
     pa.reviewer_reply,
@@ -746,7 +840,8 @@ begin
     pa.needs_moderator_attention,
     pa.created_at
   from public.point_appeals pa
-  join public.user_points up on up.id = pa.point_entry_id
+  left join public.user_points up on up.id = pa.point_entry_id
+  left join public.moderation_actions ma on ma.id = pa.moderation_action_id
   left join public.user_profiles prof on prof.user_id = pa.user_id
   where pa.closed_at is null
     and (pa.status = 'pending' or pa.needs_moderator_attention = true)
@@ -798,18 +893,26 @@ begin
       prof.display_name,
       'Slug ' || substring(replace(pa.user_id::text, '-', ''), 1, 4)
     ) as appellant_name,
-    up.points as penalty_points,
-    up.description as penalty_description,
-    case up.reference_type
-      when 'place_penalty' then 'place'
-      when 'comment_penalty' then 'comment'
-      when 'photo_penalty' then 'photo'
-      else up.reference_type
-    end as target_type,
-    case
-      when up.reference_id ~ '^[0-9]+$' then up.reference_id::bigint
-      else null::bigint
-    end as target_id,
+    coalesce(up.points, pa.penalty_points, 0) as penalty_points,
+    coalesce(up.description, pa.penalty_description, 'Moderation penalty') as penalty_description,
+    coalesce(
+      pa.target_type,
+      ma.target_type,
+      case up.reference_type
+        when 'place_penalty' then 'place'
+        when 'comment_penalty' then 'comment'
+        when 'photo_penalty' then 'photo'
+        else up.reference_type
+      end
+    ) as target_type,
+    coalesce(
+      pa.target_id,
+      ma.target_id,
+      case
+        when up.reference_id ~ '^[0-9]+$' then up.reference_id::bigint
+        else null::bigint
+      end
+    ) as target_id,
     pa.reason as appeal_reason,
     pa.status,
     pa.reviewer_reply,
@@ -819,7 +922,8 @@ begin
     pa.needs_moderator_attention,
     pa.created_at
   from public.point_appeals pa
-  join public.user_points up on up.id = pa.point_entry_id
+  left join public.user_points up on up.id = pa.point_entry_id
+  left join public.moderation_actions ma on ma.id = pa.moderation_action_id
   left join public.user_profiles prof on prof.user_id = pa.user_id
   where (pa.status <> 'pending' or pa.closed_at is not null)
     and (
@@ -1151,6 +1255,7 @@ declare
   v_orig_desc text;
   v_orig_created_at timestamptz;
   v_report_ids bigint[];
+  v_action_id bigint;
 begin
   if v_actor_role is null then
     raise exception 'Only moderators can remove reported places.';
@@ -1174,16 +1279,6 @@ begin
 
     delete from public.user_points
     where user_id = v_created_by and reference_type = 'place' and reference_id = p_place_id::text;
-
-    insert into public.user_points (
-      user_id, points, category, description, reference_type, reference_id
-    )
-    values (
-      v_created_by, -25, 'moderation_penalty',
-      'Removed reported place: ' || v_name || ' (-50% penalty)',
-      'place_penalty', p_place_id::text
-    )
-    on conflict (user_id, reference_type, reference_id) do nothing;
   end if;
 
   update public.places set deleted_at = now(), deleted_reason = 'moderated' where id = p_place_id;
@@ -1213,7 +1308,20 @@ begin
     v_orig_created_at,
     case when v_created_by is not null then -25 else 0 end,
     v_created_by, v_report_ids, v_reply
-  );
+  )
+  returning id into v_action_id;
+
+  if v_created_by is not null then
+    insert into public.user_points (
+      user_id, points, category, description, reference_type, reference_id
+    )
+    values (
+      v_created_by, -25, 'moderation_penalty',
+      'Removed reported place: ' || v_name || ' (-50% penalty)',
+      'place_penalty', v_action_id::text
+    )
+    on conflict (user_id, reference_type, reference_id) do nothing;
+  end if;
 end;
 $$;
 
@@ -1294,6 +1402,7 @@ declare
   v_orig_desc text;
   v_orig_created_at timestamptz;
   v_report_ids bigint[];
+  v_action_id bigint;
 begin
   if v_actor_role is null then
     raise exception 'Only moderators can remove reported comments.';
@@ -1316,15 +1425,6 @@ begin
 
   update public.place_comments set deleted_at = now(), deleted_reason = 'moderated' where id = p_comment_id;
   delete from public.user_points where user_id = v_user_id and reference_type = 'comment' and reference_id = p_comment_id::text;
-
-  insert into public.user_points (
-    user_id, points, category, description, reference_type, reference_id
-  )
-  values (
-    v_user_id, -5, 'moderation_penalty', 'Removed reported comment (-50% penalty)',
-    'comment_penalty', p_comment_id::text
-  )
-  on conflict (user_id, reference_type, reference_id) do nothing;
 
   select coalesce(array_agg(id), '{}') into v_report_ids
   from public.comment_reports where comment_id = p_comment_id and status = 'pending';
@@ -1350,7 +1450,17 @@ begin
     coalesce(v_orig_points, 0), v_orig_cat, v_orig_desc,
     v_orig_created_at,
     -5, v_user_id, v_report_ids, v_reply
-  );
+  )
+  returning id into v_action_id;
+
+  insert into public.user_points (
+    user_id, points, category, description, reference_type, reference_id
+  )
+  values (
+    v_user_id, -5, 'moderation_penalty', 'Removed reported comment (-50% penalty)',
+    'comment_penalty', v_action_id::text
+  )
+  on conflict (user_id, reference_type, reference_id) do nothing;
 end;
 $$;
 
@@ -1431,6 +1541,7 @@ declare
   v_orig_desc text;
   v_orig_created_at timestamptz;
   v_report_ids bigint[];
+  v_action_id bigint;
 begin
   if v_actor_role is null then
     raise exception 'Only moderators can remove reported photos.';
@@ -1456,16 +1567,6 @@ begin
   update public.place_photos set deleted_at = now(), deleted_reason = 'moderated' where id = p_photo_id;
   delete from public.user_points where user_id = v_user_id and reference_type = 'photo' and reference_id = p_photo_id::text;
 
-  insert into public.user_points (
-    user_id, points, category, description, reference_type, reference_id
-  )
-  values (
-    v_user_id, -10, 'moderation_penalty',
-    'Removed reported photo on ' || v_place_name || ' (-50% penalty)',
-    'photo_penalty', p_photo_id::text
-  )
-  on conflict (user_id, reference_type, reference_id) do nothing;
-
   select coalesce(array_agg(id), '{}') into v_report_ids
   from public.photo_reports where photo_id = p_photo_id and status = 'pending';
 
@@ -1490,7 +1591,18 @@ begin
     coalesce(v_orig_points, 0), v_orig_cat, v_orig_desc,
     v_orig_created_at,
     -10, v_user_id, v_report_ids, v_reply
-  );
+  )
+  returning id into v_action_id;
+
+  insert into public.user_points (
+    user_id, points, category, description, reference_type, reference_id
+  )
+  values (
+    v_user_id, -10, 'moderation_penalty',
+    'Removed reported photo on ' || v_place_name || ' (-50% penalty)',
+    'photo_penalty', v_action_id::text
+  )
+  on conflict (user_id, reference_type, reference_id) do nothing;
 end;
 $$;
 
@@ -1562,7 +1674,11 @@ declare
   v_actor_role text := public.current_moderator_role();
   v_actor_email text := public.current_user_email();
   v_actor_uid uuid := (select auth.uid());
+  v_actor_label text := coalesce(public.current_moderator_display_name(), initcap(v_actor_role), 'Moderator');
   v_action public.moderation_actions%rowtype;
+  v_penalty_ref_type text;
+  v_penalty_ids bigint[];
+  v_appeal public.point_appeals%rowtype;
 begin
   if v_actor_role is null then
     raise exception 'Only moderators can undo moderation actions.';
@@ -1601,29 +1717,7 @@ begin
       set deleted_at = null,
           deleted_reason = null
       where id = v_action.target_id;
-
-      if v_action.target_owner_id is not null then
-        delete from public.user_points
-        where user_id = v_action.target_owner_id
-          and reference_type = 'place_penalty'
-          and reference_id = v_action.target_id::text;
-
-        if v_action.original_points_category is not null then
-          insert into public.user_points (
-            user_id, points, category, description, reference_type, reference_id, created_at
-          )
-          values (
-            v_action.target_owner_id,
-            v_action.original_points,
-            v_action.original_points_category,
-            v_action.original_points_description,
-            'place',
-            v_action.target_id::text,
-            coalesce(v_action.original_points_created_at, v_action.created_at, now())
-          )
-          on conflict (user_id, reference_type, reference_id) do nothing;
-        end if;
-      end if;
+      v_penalty_ref_type := 'place_penalty';
     end if;
   elsif v_action.target_type = 'comment' then
     update public.comment_reports
@@ -1639,29 +1733,7 @@ begin
       set deleted_at = null,
           deleted_reason = null
       where id = v_action.target_id;
-
-      if v_action.target_owner_id is not null then
-        delete from public.user_points
-        where user_id = v_action.target_owner_id
-          and reference_type = 'comment_penalty'
-          and reference_id = v_action.target_id::text;
-
-        if v_action.original_points_category is not null then
-          insert into public.user_points (
-            user_id, points, category, description, reference_type, reference_id, created_at
-          )
-          values (
-            v_action.target_owner_id,
-            v_action.original_points,
-            v_action.original_points_category,
-            v_action.original_points_description,
-            'comment',
-            v_action.target_id::text,
-            coalesce(v_action.original_points_created_at, v_action.created_at, now())
-          )
-          on conflict (user_id, reference_type, reference_id) do nothing;
-        end if;
-      end if;
+      v_penalty_ref_type := 'comment_penalty';
     end if;
   elsif v_action.target_type = 'photo' then
     update public.photo_reports
@@ -1677,29 +1749,83 @@ begin
       set deleted_at = null,
           deleted_reason = null
       where id = v_action.target_id;
+      v_penalty_ref_type := 'photo_penalty';
+    end if;
+  end if;
 
-      if v_action.target_owner_id is not null then
-        delete from public.user_points
-        where user_id = v_action.target_owner_id
-          and reference_type = 'photo_penalty'
-          and reference_id = v_action.target_id::text;
+  if v_action.action_type = 'remove' and v_action.target_owner_id is not null and v_penalty_ref_type is not null then
+    select coalesce(array_agg(id), '{}')
+    into v_penalty_ids
+    from public.user_points
+    where user_id = v_action.target_owner_id
+      and reference_type = v_penalty_ref_type
+      and (
+        reference_id = p_action_id::text
+        or (
+          reference_id = v_action.target_id::text
+          and not exists (
+            select 1
+            from public.moderation_actions ma
+            where ma.id::text = public.user_points.reference_id
+          )
+        )
+      );
 
-        if v_action.original_points_category is not null then
-          insert into public.user_points (
-            user_id, points, category, description, reference_type, reference_id, created_at
-          )
-          values (
-            v_action.target_owner_id,
-            v_action.original_points,
-            v_action.original_points_category,
-            v_action.original_points_description,
-            'photo',
-            v_action.target_id::text,
-            coalesce(v_action.original_points_created_at, v_action.created_at, now())
-          )
-          on conflict (user_id, reference_type, reference_id) do nothing;
-        end if;
+    -- Preserve any appeal and conversation thread tied to this penalty and mark it resolved
+    for v_appeal in
+      select *
+      from public.point_appeals
+      where moderation_action_id = p_action_id
+         or point_entry_id = any(v_penalty_ids)
+    loop
+      if v_appeal.status = 'pending' or v_appeal.closed_at is null then
+        insert into public.appeal_messages (
+          appeal_id, sender_user_id, sender_role, sender_label, body
+        )
+        values (
+          v_appeal.id,
+          v_actor_uid,
+          v_actor_role,
+          v_actor_label,
+          'Moderation action was undone; penalty removed and appeal resolved.'
+        );
       end if;
+
+      update public.point_appeals
+      set status = case when status = 'pending' then 'resolved' else status end,
+          reviewer_reply = coalesce(
+            reviewer_reply,
+            'Moderation action was undone; penalty removed and appeal resolved.'
+          ),
+          reviewed_by = coalesce(reviewed_by, v_actor_uid),
+          reviewed_by_email = coalesce(reviewed_by_email, v_actor_email),
+          reviewed_at = coalesce(reviewed_at, now()),
+          closed_at = coalesce(closed_at, now()),
+          closed_by_email = coalesce(closed_by_email, v_actor_email),
+          needs_moderator_attention = false,
+          point_entry_id = null
+      where id = v_appeal.id;
+    end loop;
+
+    if coalesce(array_length(v_penalty_ids, 1), 0) > 0 then
+      delete from public.user_points
+      where id = any(v_penalty_ids);
+    end if;
+
+    if v_action.original_points_category is not null then
+      insert into public.user_points (
+        user_id, points, category, description, reference_type, reference_id, created_at
+      )
+      values (
+        v_action.target_owner_id,
+        v_action.original_points,
+        v_action.original_points_category,
+        v_action.original_points_description,
+        v_action.target_type,
+        v_action.target_id::text,
+        coalesce(v_action.original_points_created_at, v_action.created_at, now())
+      )
+      on conflict (user_id, reference_type, reference_id) do nothing;
     end if;
   end if;
 
@@ -1728,6 +1854,7 @@ returns table (
   actor_role text,
   penalty_points integer,
   report_ids bigint[],
+  report_threads jsonb,
   any_open_report boolean,
   has_user_message boolean,
   undone_at timestamptz,
@@ -1777,6 +1904,51 @@ begin
     l.penalty_points,
     l.report_ids,
     case
+      when l.target_type = 'place' then coalesce((
+        select jsonb_agg(
+          jsonb_build_object(
+            'report_id', pr.id,
+            'reporter_name', coalesce(prof.display_name, 'Slug ' || substring(replace(pr.user_id::text, '-', ''), 1, 4)),
+            'reason', pr.reason,
+            'closed_at', pr.closed_at
+          )
+          order by pr.created_at asc, pr.id asc
+        )
+        from public.place_reports pr
+        left join public.user_profiles prof on prof.user_id = pr.user_id
+        where pr.id = any(l.report_ids)
+      ), '[]'::jsonb)
+      when l.target_type = 'comment' then coalesce((
+        select jsonb_agg(
+          jsonb_build_object(
+            'report_id', cr.id,
+            'reporter_name', coalesce(prof.display_name, 'Slug ' || substring(replace(cr.user_id::text, '-', ''), 1, 4)),
+            'reason', cr.reason,
+            'closed_at', cr.closed_at
+          )
+          order by cr.created_at asc, cr.id asc
+        )
+        from public.comment_reports cr
+        left join public.user_profiles prof on prof.user_id = cr.user_id
+        where cr.id = any(l.report_ids)
+      ), '[]'::jsonb)
+      when l.target_type = 'photo' then coalesce((
+        select jsonb_agg(
+          jsonb_build_object(
+            'report_id', phr.id,
+            'reporter_name', coalesce(prof.display_name, 'Slug ' || substring(replace(phr.user_id::text, '-', ''), 1, 4)),
+            'reason', phr.reason,
+            'closed_at', phr.closed_at
+          )
+          order by phr.created_at asc, phr.id asc
+        )
+        from public.photo_reports phr
+        left join public.user_profiles prof on prof.user_id = phr.user_id
+        where phr.id = any(l.report_ids)
+      ), '[]'::jsonb)
+      else '[]'::jsonb
+    end as report_threads,
+    case
       when l.target_type = 'place' then exists (
         select 1 from public.place_reports pr where pr.id = any(l.report_ids) and pr.closed_at is null
       )
@@ -1809,5 +1981,213 @@ $$;
 
 revoke all on function public.get_moderation_history(text, integer) from public, anon;
 grant execute on function public.get_moderation_history(text, integer) to authenticated, service_role;
+
+-- 8. Exclude closed reports from map flag counts and moderation pending queues
+create or replace function public.get_place_report_summaries()
+returns table (
+  place_id bigint,
+  total_reports bigint,
+  reason text,
+  reason_count bigint
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with pending as (
+    select pr.place_id, pr.reason
+    from public.place_reports pr
+    join public.places p on p.id = pr.place_id
+    where pr.status = 'pending'
+      and pr.closed_at is null
+      and p.deleted_at is null
+  ),
+  totals as (
+    select p.place_id, count(*)::bigint as total_reports
+    from pending p
+    group by p.place_id
+  ),
+  by_reason as (
+    select p.place_id, p.reason, count(*)::bigint as reason_count
+    from pending p
+    group by p.place_id, p.reason
+  )
+  select br.place_id, t.total_reports, br.reason, br.reason_count
+  from by_reason br
+  join totals t on t.place_id = br.place_id
+  order by br.place_id asc, br.reason_count desc, br.reason asc;
+$$;
+
+revoke all on function public.get_place_report_summaries() from public, anon;
+grant execute on function public.get_place_report_summaries() to authenticated, service_role;
+
+create or replace function public.get_reported_places_for_moderation()
+returns table (
+  place_id bigint,
+  place_name text,
+  place_type text,
+  report_count bigint,
+  reasons_summary text,
+  latest_reported_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_moderator() then
+    raise exception 'Only moderators can view the moderation queue.';
+  end if;
+
+  return query
+  with reason_counts as (
+    select pr.place_id, pr.reason, count(*)::bigint as cnt, max(pr.created_at) as max_created
+    from public.place_reports pr
+    where pr.status = 'pending'
+      and pr.closed_at is null
+    group by pr.place_id, pr.reason
+  ),
+  aggregated as (
+    select
+      rc.place_id,
+      sum(rc.cnt)::bigint as report_count,
+      string_agg(rc.reason || ' (' || rc.cnt || ')', ', ' order by rc.cnt desc, rc.reason asc) as reasons_summary,
+      max(rc.max_created) as latest_reported_at
+    from reason_counts rc
+    group by rc.place_id
+  )
+  select p.id as place_id, p.name as place_name, p.type as place_type,
+         a.report_count, a.reasons_summary, a.latest_reported_at
+  from aggregated a
+  join public.places p on p.id = a.place_id
+  where p.deleted_at is null
+  order by a.report_count desc, a.latest_reported_at desc;
+end;
+$$;
+
+revoke all on function public.get_reported_places_for_moderation() from public, anon;
+grant execute on function public.get_reported_places_for_moderation() to authenticated, service_role;
+
+create or replace function public.get_reported_comments_for_moderation()
+returns table (
+  comment_id bigint,
+  place_id bigint,
+  place_name text,
+  content text,
+  author_name text,
+  report_count bigint,
+  reasons_summary text,
+  latest_reported_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_moderator() then
+    raise exception 'Only moderators can view the moderation queue.';
+  end if;
+
+  return query
+  with reason_counts as (
+    select cr.comment_id, cr.reason, count(*)::bigint as cnt, max(cr.created_at) as max_created
+    from public.comment_reports cr
+    where cr.status = 'pending'
+      and cr.closed_at is null
+    group by cr.comment_id, cr.reason
+  ),
+  aggregated as (
+    select
+      rc.comment_id,
+      sum(rc.cnt)::bigint as report_count,
+      string_agg(rc.reason || ' (' || rc.cnt || ')', ', ' order by rc.cnt desc, rc.reason asc) as reasons_summary,
+      max(rc.max_created) as latest_reported_at
+    from reason_counts rc
+    group by rc.comment_id
+  )
+  select
+    pc.id as comment_id,
+    pc.place_id,
+    p.name as place_name,
+    pc.content,
+    coalesce(prof.display_name, 'Slug ' || substring(replace(pc.user_id::text, '-', ''), 1, 4)) as author_name,
+    a.report_count,
+    a.reasons_summary,
+    a.latest_reported_at
+  from aggregated a
+  join public.place_comments pc on pc.id = a.comment_id
+  join public.places p on p.id = pc.place_id
+  left join public.user_profiles prof on prof.user_id = pc.user_id
+  where pc.deleted_at is null
+    and p.deleted_at is null
+  order by a.report_count desc, a.latest_reported_at desc;
+end;
+$$;
+
+revoke all on function public.get_reported_comments_for_moderation() from public, anon;
+grant execute on function public.get_reported_comments_for_moderation() to authenticated, service_role;
+
+create or replace function public.get_reported_photos_for_moderation()
+returns table (
+  photo_id bigint,
+  place_id bigint,
+  place_name text,
+  storage_path text,
+  author_name text,
+  report_count bigint,
+  reasons_summary text,
+  latest_reported_at timestamptz
+)
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.is_moderator() then
+    raise exception 'Only moderators can view the moderation queue.';
+  end if;
+
+  return query
+  with reason_counts as (
+    select phr.photo_id, phr.reason, count(*)::bigint as cnt, max(phr.created_at) as max_created
+    from public.photo_reports phr
+    where phr.status = 'pending'
+      and phr.closed_at is null
+    group by phr.photo_id, phr.reason
+  ),
+  aggregated as (
+    select
+      rc.photo_id,
+      sum(rc.cnt)::bigint as report_count,
+      string_agg(rc.reason || ' (' || rc.cnt || ')', ', ' order by rc.cnt desc, rc.reason asc) as reasons_summary,
+      max(rc.max_created) as latest_reported_at
+    from reason_counts rc
+    group by rc.photo_id
+  )
+  select
+    pp.id as photo_id,
+    pp.place_id,
+    p.name as place_name,
+    pp.storage_path,
+    coalesce(prof.display_name, 'Slug ' || substring(replace(pp.user_id::text, '-', ''), 1, 4)) as author_name,
+    a.report_count,
+    a.reasons_summary,
+    a.latest_reported_at
+  from aggregated a
+  join public.place_photos pp on pp.id = a.photo_id
+  join public.places p on p.id = pp.place_id
+  left join public.user_profiles prof on prof.user_id = pp.user_id
+  where pp.deleted_at is null
+    and p.deleted_at is null
+  order by a.report_count desc, a.latest_reported_at desc;
+end;
+$$;
+
+revoke all on function public.get_reported_photos_for_moderation() from public, anon;
+grant execute on function public.get_reported_photos_for_moderation() to authenticated, service_role;
 
 commit;

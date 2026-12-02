@@ -155,6 +155,76 @@ export default function LeaderboardScreen() {
     return items;
   }
 
+  function formatAppealStatusLabel(status: PointAppeal["status"]): string {
+    switch (status) {
+      case "approved":
+        return "Appeal Approved";
+      case "rejected":
+        return "Appeal Rejected";
+      case "resolved":
+        return "Appeal Resolved";
+      default:
+        return "Appeal Under Review";
+    }
+  }
+
+  function renderAppealBox(appeal: PointAppeal) {
+    return (
+      <View style={styles.appealStatusBox}>
+        <Text style={styles.appealStatusText}>
+          {formatAppealStatusLabel(appeal.status)}
+          {appeal.closedAt ? " (Closed)" : ""}
+        </Text>
+        {renderAppealMessages(appeal).map((msg) => (
+          <Text
+            key={msg.id}
+            style={
+              msg.senderRole === "user"
+                ? typography.detail
+                : styles.appealReplyText
+            }
+          >
+            {msg.senderRole === "user"
+              ? `Your appeal: ${msg.body}`
+              : msg.senderLabel === "Reviewer reply"
+                ? `Reviewer reply: ${msg.body}`
+                : `${formatThreadSender(msg.senderLabel, msg.senderRole)}: ${msg.body}`}
+          </Text>
+        ))}
+        {appeal.closedAt ? (
+          <Text style={styles.historyDate}>This appeal has been closed.</Text>
+        ) : (
+          <View style={styles.appealForm}>
+            <TextInput
+              accessibilityLabel={`Reply to appeal ${appeal.id}`}
+              placeholder="Reply to reviewer..."
+              placeholderTextColor={colors.muted}
+              value={appealReplyInputs[appeal.id] ?? ""}
+              onChangeText={(val) =>
+                setAppealReplyInputs((prev) => ({
+                  ...prev,
+                  [appeal.id]: val,
+                }))
+              }
+              style={surfaces.input}
+            />
+            <Button
+              title={
+                sendingAppealReplyId === appeal.id ? "Sending…" : "Send reply"
+              }
+              accessibilityLabel={`Send reply to appeal ${appeal.id}`}
+              disabled={
+                !(appealReplyInputs[appeal.id] ?? "").trim() ||
+                sendingAppealReplyId === appeal.id
+              }
+              onPress={() => void handleSendAppealReply(appeal.id)}
+            />
+          </View>
+        )}
+      </View>
+    );
+  }
+
   useEffect(() => {
     void loadData();
   }, [loadData]);
@@ -231,188 +301,196 @@ export default function LeaderboardScreen() {
             displayName={userRank.displayName}
             onUpdated={handleNameUpdated}
           />
-          <Button
-            title={showHistory ? "Hide points history" : "Points history"}
-            variant="quiet"
-            accessibilityLabel={
-              showHistory ? "Hide points history" : "View points history"
-            }
-            onPress={() => setShowHistory((prev) => !prev)}
-          />
-          {showHistory && (
-            <View style={styles.historySection}>
-              <Text style={styles.historyHeader}>Recent Points Activity</Text>
-              {pointsHistory.length === 0 ? (
-                <Text style={typography.detail}>No points activity yet.</Text>
-              ) : (
-                <ScrollView
-                  nestedScrollEnabled
-                  style={styles.historyScroll}
-                  contentContainerStyle={styles.historyScrollContent}
-                >
-                  {pointsHistory.map((item) => {
-                    const appeal = appeals.find(
-                      (a) => a.pointEntryId === item.id,
-                    );
-                    const isPenalty = item.points < 0;
-                    const appealStatusLabel =
-                      appeal?.status === "approved"
-                        ? "Appeal Approved"
-                        : appeal?.status === "rejected"
-                          ? "Appeal Rejected"
-                          : appeal
-                            ? "Appeal Under Review"
-                            : null;
-                    return (
-                      <View key={item.id} style={styles.historyRow}>
-                        <Text
-                          style={[
-                            styles.historyPoints,
-                            item.points < 0
-                              ? styles.historyNegative
-                              : item.points === 0
-                                ? styles.historyZero
-                                : styles.historyPositive,
-                          ]}
-                        >
-                          {formatSignedPoints(item.points)}
-                        </Text>
-                        <View style={styles.historyDetails}>
-                          <Text style={typography.detail}>
-                            {item.description}
+          {(() => {
+            const visibleHistoryIds = new Set(pointsHistory.map((item) => item.id));
+            const olderAppeals = appeals.filter(
+              (a) => a.pointEntryId == null || !visibleHistoryIds.has(a.pointEntryId),
+            );
+            const olderOpenAppeals = olderAppeals.filter((a) => !a.closedAt);
+            const olderClosedAppeals = olderAppeals.filter((a) =>
+              Boolean(a.closedAt),
+            );
+            return (
+              <>
+                {olderOpenAppeals.length > 0 && (
+                  <View style={styles.historySection}>
+                    <Text style={styles.historyHeader}>
+                      Open Appeals ({olderOpenAppeals.length})
+                    </Text>
+                    {olderOpenAppeals.map((appeal) => (
+                      <View key={appeal.id} style={styles.historyRow}>
+                        {appeal.penaltyPoints != null && (
+                          <Text
+                            style={[styles.historyPoints, styles.historyNegative]}
+                          >
+                            {formatSignedPoints(appeal.penaltyPoints)}
                           </Text>
-                          {Boolean(item.createdAt) && (
-                            <Text style={styles.historyDate}>
-                              {new Date(item.createdAt).toLocaleDateString()}
+                        )}
+                        <View style={styles.historyDetails}>
+                          {Boolean(appeal.penaltyDescription) && (
+                            <Text style={typography.detail}>
+                              {appeal.penaltyDescription}
                             </Text>
                           )}
-                          {appeal && (
-                            <View style={styles.appealStatusBox}>
-                              <Text style={styles.appealStatusText}>
-                                {appealStatusLabel}
-                                {appeal.closedAt ? " (Closed)" : ""}
-                              </Text>
-                              {renderAppealMessages(appeal).map((msg) => (
-                                <Text
-                                  key={msg.id}
-                                  style={
-                                    msg.senderRole === "user"
-                                      ? typography.detail
-                                      : styles.appealReplyText
-                                  }
-                                >
-                                  {msg.senderRole === "user"
-                                    ? `Your appeal: ${msg.body}`
-                                    : msg.senderLabel === "Reviewer reply"
-                                      ? `Reviewer reply: ${msg.body}`
-                                      : `${formatThreadSender(msg.senderLabel, msg.senderRole)}: ${msg.body}`}
-                                </Text>
-                              ))}
-                              {appeal.closedAt ? (
-                                <Text style={styles.historyDate}>
-                                  This appeal has been closed.
-                                </Text>
-                              ) : (
-                                <View style={styles.appealForm}>
-                                  <TextInput
-                                    accessibilityLabel={`Reply to appeal ${appeal.id}`}
-                                    placeholder="Reply to reviewer..."
-                                    placeholderTextColor={colors.muted}
-                                    value={appealReplyInputs[appeal.id] ?? ""}
-                                    onChangeText={(val) =>
-                                      setAppealReplyInputs((prev) => ({
-                                        ...prev,
-                                        [appeal.id]: val,
-                                      }))
-                                    }
-                                    style={surfaces.input}
-                                  />
-                                  <Button
-                                    title={
-                                      sendingAppealReplyId === appeal.id
-                                        ? "Sending…"
-                                        : "Send reply"
-                                    }
-                                    accessibilityLabel={`Send reply to appeal ${appeal.id}`}
-                                    disabled={
-                                      !(appealReplyInputs[appeal.id] ?? "").trim() ||
-                                      sendingAppealReplyId === appeal.id
-                                    }
-                                    onPress={() =>
-                                      void handleSendAppealReply(appeal.id)
-                                    }
-                                  />
-                                </View>
-                              )}
-                            </View>
-                          )}
-                          {isPenalty && !appeal && (
-                            appealingEntryId === item.id ? (
-                              <View style={styles.appealForm}>
-                                <TextInput
-                                  accessibilityLabel={`Appeal reason for ${item.id}`}
-                                  placeholder="Explain why this place or post is real..."
-                                  placeholderTextColor={colors.muted}
-                                  value={appealText}
-                                  onChangeText={setAppealText}
-                                  multiline
-                                  style={surfaces.input}
-                                />
-                                {appealError && (
-                                  <Text
-                                    accessibilityRole="alert"
-                                    style={styles.errorText}
-                                  >
-                                    {appealError}
-                                  </Text>
-                                )}
-                                <View style={styles.appealActions}>
-                                  <Button
-                                    title={
-                                      submittingAppeal
-                                        ? "Submitting…"
-                                        : "Submit appeal"
-                                    }
-                                    accessibilityLabel={`Submit appeal for ${item.id}`}
-                                    disabled={
-                                      !appealText.trim() || submittingAppeal
-                                    }
-                                    onPress={() =>
-                                      void handleSubmitAppeal(item.id)
-                                    }
-                                  />
-                                  <Button
-                                    title="Cancel"
-                                    variant="secondary"
-                                    onPress={() => {
-                                      setAppealingEntryId(null);
-                                      setAppealText("");
-                                      setAppealError(null);
-                                    }}
-                                  />
-                                </View>
-                              </View>
-                            ) : (
-                              <Button
-                                title="Appeal"
-                                variant="quiet"
-                                accessibilityLabel={`Appeal penalty ${item.id}`}
-                                onPress={() => {
-                                  setAppealingEntryId(item.id);
-                                  setAppealText("");
-                                  setAppealError(null);
-                                }}
-                              />
-                            )
-                          )}
+                          {renderAppealBox(appeal)}
                         </View>
                       </View>
-                    );
-                  })}
-                </ScrollView>
-              )}
-            </View>
-          )}
+                    ))}
+                  </View>
+                )}
+                <Button
+                  title={showHistory ? "Hide points history" : "Points history"}
+                  variant="quiet"
+                  accessibilityLabel={
+                    showHistory ? "Hide points history" : "View points history"
+                  }
+                  onPress={() => setShowHistory((prev) => !prev)}
+                />
+                {showHistory && (
+                  <View style={styles.historySection}>
+                    <Text style={styles.historyHeader}>
+                      Recent Points Activity
+                    </Text>
+                    {pointsHistory.length === 0 ? (
+                      <Text style={typography.detail}>
+                        No points activity yet.
+                      </Text>
+                    ) : (
+                      <ScrollView
+                        nestedScrollEnabled
+                        style={styles.historyScroll}
+                        contentContainerStyle={styles.historyScrollContent}
+                      >
+                        {pointsHistory.map((item) => {
+                          const appeal = appeals.find(
+                            (a) => a.pointEntryId === item.id,
+                          );
+                          const isPenalty = item.points < 0;
+                          return (
+                            <View key={item.id} style={styles.historyRow}>
+                              <Text
+                                style={[
+                                  styles.historyPoints,
+                                  item.points < 0
+                                    ? styles.historyNegative
+                                    : item.points === 0
+                                      ? styles.historyZero
+                                      : styles.historyPositive,
+                                ]}
+                              >
+                                {formatSignedPoints(item.points)}
+                              </Text>
+                              <View style={styles.historyDetails}>
+                                <Text style={typography.detail}>
+                                  {item.description}
+                                </Text>
+                                {Boolean(item.createdAt) && (
+                                  <Text style={styles.historyDate}>
+                                    {new Date(
+                                      item.createdAt,
+                                    ).toLocaleDateString()}
+                                  </Text>
+                                )}
+                                {appeal && renderAppealBox(appeal)}
+                                {isPenalty &&
+                                  !appeal &&
+                                  (appealingEntryId === item.id ? (
+                                    <View style={styles.appealForm}>
+                                      <TextInput
+                                        accessibilityLabel={`Appeal reason for ${item.id}`}
+                                        placeholder="Explain why this place or post is real..."
+                                        placeholderTextColor={colors.muted}
+                                        value={appealText}
+                                        onChangeText={setAppealText}
+                                        multiline
+                                        style={surfaces.input}
+                                      />
+                                      {appealError && (
+                                        <Text
+                                          accessibilityRole="alert"
+                                          style={styles.errorText}
+                                        >
+                                          {appealError}
+                                        </Text>
+                                      )}
+                                      <View style={styles.appealActions}>
+                                        <Button
+                                          title={
+                                            submittingAppeal
+                                              ? "Submitting…"
+                                              : "Submit appeal"
+                                          }
+                                          accessibilityLabel={`Submit appeal for ${item.id}`}
+                                          disabled={
+                                            !appealText.trim() || submittingAppeal
+                                          }
+                                          onPress={() =>
+                                            void handleSubmitAppeal(item.id)
+                                          }
+                                        />
+                                        <Button
+                                          title="Cancel"
+                                          variant="secondary"
+                                          onPress={() => {
+                                            setAppealingEntryId(null);
+                                            setAppealText("");
+                                            setAppealError(null);
+                                          }}
+                                        />
+                                      </View>
+                                    </View>
+                                  ) : (
+                                    <Button
+                                      title="Appeal"
+                                      variant="quiet"
+                                      accessibilityLabel={`Appeal penalty ${item.id}`}
+                                      onPress={() => {
+                                        setAppealingEntryId(item.id);
+                                        setAppealText("");
+                                        setAppealError(null);
+                                      }}
+                                    />
+                                  ))}
+                              </View>
+                            </View>
+                          );
+                        })}
+                      </ScrollView>
+                    )}
+                    {olderClosedAppeals.length > 0 && (
+                      <>
+                        <Text style={styles.historyHeader}>
+                          Earlier Appeals ({olderClosedAppeals.length})
+                        </Text>
+                        {olderClosedAppeals.map((appeal) => (
+                          <View key={appeal.id} style={styles.historyRow}>
+                            {appeal.penaltyPoints != null && (
+                              <Text
+                                style={[
+                                  styles.historyPoints,
+                                  styles.historyNegative,
+                                ]}
+                              >
+                                {formatSignedPoints(appeal.penaltyPoints)}
+                              </Text>
+                            )}
+                            <View style={styles.historyDetails}>
+                              {Boolean(appeal.penaltyDescription) && (
+                                <Text style={typography.detail}>
+                                  {appeal.penaltyDescription}
+                                </Text>
+                              )}
+                              {renderAppealBox(appeal)}
+                            </View>
+                          </View>
+                        ))}
+                      </>
+                    )}
+                  </View>
+                )}
+              </>
+            );
+          })()}
         </View>
       )}
 

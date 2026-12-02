@@ -11,6 +11,7 @@ import AddPlaceForm from "../../src/components/places/AddPlaceForm";
 import PlaceFeedbackModal from "../../src/components/places/PlaceFeedbackModal";
 import PlacePhotos from "../../src/components/places/PlacePhotos";
 import FeedbackReportsScreen from "../../src/components/places/FeedbackReportsScreen";
+import ModerationPanel from "../../src/components/places/ModerationPanel";
 import SelectedPlaceCard from "../../src/components/search/SelectedPlaceCard";
 import LeafletMap from "../../src/components/leaflet/LeafletMap";
 import * as leaderboardApi from "../../src/components/leaderboard/leaderboard";
@@ -817,4 +818,135 @@ test("US-4.10-T-1 AC3: LeafletMap renders red reportedPinIcon when marker varian
   ]);
   expect(map.leafletHTML).toContain("reportedPinIcon");
   expect(map.leafletHTML).toContain("Reported by 3 users");
+});
+
+test("US-4.10-T-2: LeaderboardScreen renders older open appeals outside latest 20 entries and allows replying", async () => {
+  const user = userEvent.setup();
+  mockLeaderboard.getMyPointAppeals.mockResolvedValue([
+    {
+      id: 99,
+      pointEntryId: 999,
+      reason: "Old fountain really exists",
+      status: "pending",
+      reviewerReply: "Could you clarify which floor?",
+      reviewedByName: "Campus Steward",
+      reviewedAt: "2026-11-28T00:00:00Z",
+      closedAt: null,
+      penaltyPoints: -25,
+      penaltyDescription: "Removed reported place: Old Fountain",
+      createdAt: "2026-11-28T00:00:00Z",
+    },
+  ]);
+
+  await render(<LeaderboardScreen />);
+  expect(await screen.findByText("Open Appeals (1)")).toBeOnTheScreen();
+  expect(
+    screen.getByText("Removed reported place: Old Fountain"),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByText("Reviewer reply: Could you clarify which floor?"),
+  ).toBeOnTheScreen();
+
+  await user.type(
+    screen.getByLabelText("Reply to appeal 99"),
+    "Second floor near stairs",
+  );
+  await user.press(screen.getByRole("button", { name: "Send reply to appeal 99" }));
+  expect(mockLeaderboard.replyToPointAppeal).toHaveBeenCalledWith(
+    expect.anything(),
+    99,
+    "Second floor near stairs",
+  );
+});
+
+test("US-4.10-T-2: ModerationPanel history targets individual reporter threads independently", async () => {
+  const user = userEvent.setup();
+  const onReplyReport = jest.fn(async () => undefined);
+  const onCloseReport = jest.fn(async () => undefined);
+  const onReopenReport = jest.fn(async () => undefined);
+
+  await render(
+    <ModerationPanel
+      queue={{
+        places: [],
+        comments: [],
+        photos: [],
+        followups: [],
+        appeals: [],
+        moderators: [{ email: "dev@ucsc.edu", role: "developer", createdAt: "" }],
+      }}
+      history={[
+        {
+          id: 91,
+          targetType: "place",
+          targetId: 5,
+          targetLabel: "Oakes Spot",
+          actionType: "remove",
+          actorEmail: "dev@ucsc.edu",
+          actorRole: "developer",
+          penaltyPoints: -25,
+          reportIds: [101, 102],
+          reportThreads: [
+            {
+              reportId: 101,
+              reporterName: "Reporter A",
+              reason: "closed",
+              closedAt: "2026-12-01T00:00:00Z",
+              messages: [],
+            },
+            {
+              reportId: 102,
+              reporterName: "Reporter B",
+              reason: "inaccurate",
+              closedAt: null,
+              messages: [],
+            },
+          ],
+          anyOpenReport: true,
+          undoneAt: null,
+          undoneByEmail: null,
+          createdAt: "2026-12-01T00:00:00Z",
+        },
+      ]}
+      historyScope="all"
+      myRole="developer"
+      myEmail="dev@ucsc.edu"
+      onHistoryScopeChange={jest.fn()}
+      onRemovePlace={jest.fn(async () => undefined)}
+      onDismissPlace={jest.fn(async () => undefined)}
+      onRemoveComment={jest.fn(async () => undefined)}
+      onDismissComment={jest.fn(async () => undefined)}
+      onRemovePhoto={jest.fn(async () => undefined)}
+      onDismissPhoto={jest.fn(async () => undefined)}
+      onReplyReport={onReplyReport}
+      onCloseReport={onCloseReport}
+      onReopenReport={onReopenReport}
+      onUndoAction={jest.fn(async () => undefined)}
+      onAddModerator={jest.fn(async () => undefined)}
+      onUpdateModeratorRole={jest.fn(async () => undefined)}
+      onRemoveModerator={jest.fn(async () => undefined)}
+    />,
+  );
+
+  expect(screen.getByText(/Thread: Reporter A/)).toBeOnTheScreen();
+  expect(screen.getByText(/Thread: Reporter B/)).toBeOnTheScreen();
+
+  await user.type(
+    screen.getByLabelText("Append reply for history 91 report 102"),
+    "Following up with B",
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Send reply for history 91 report 102" }),
+  );
+  expect(onReplyReport).toHaveBeenCalledWith("place", 102, "Following up with B");
+
+  await user.press(
+    screen.getByRole("button", { name: "Close thread for history 91 report 102" }),
+  );
+  expect(onCloseReport).toHaveBeenCalledWith("place", 102);
+
+  await user.press(
+    screen.getByRole("button", { name: "Reopen thread for history 91 report 101" }),
+  );
+  expect(onReopenReport).toHaveBeenCalledWith("place", 101);
 });

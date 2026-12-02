@@ -841,3 +841,143 @@ test("US-4.10-T-1 AC4: getPlaceFeedback uses get_visible_place_comments RPC and 
   assert.equal(isDeletedNullCalled, true);
   assert.equal(places.length, 1);
 });
+
+test("US-4.10-T-2: getModerationHistory hydrates multi-reporter threads and getMyPointAppeals handles null pointEntryId", async () => {
+  const modMod = await import("../../src/components/places/moderation.ts");
+  const { getMyPointAppeals } = await import(
+    "../../src/components/leaderboard/leaderboard.ts"
+  );
+
+  const client = {
+    rpc: async (fn) => {
+      if (fn === "get_moderation_history") {
+        return {
+          data: [
+            {
+              id: 50,
+              target_type: "place",
+              target_id: 9,
+              target_label: "Oakes Path",
+              action_type: "remove",
+              actor_email: "dev@ucsc.edu",
+              actor_role: "developer",
+              penalty_points: -25,
+              report_ids: [101, 102],
+              report_threads: [
+                {
+                  report_id: 101,
+                  reporter_name: "Slug 1111",
+                  reason: "closed",
+                  closed_at: "2026-12-01T00:00:00Z",
+                },
+                {
+                  report_id: 102,
+                  reporter_name: "Slug 2222",
+                  reason: "inaccurate",
+                  closed_at: null,
+                },
+              ],
+              any_open_report: true,
+              has_user_message: true,
+              undone_at: null,
+              undone_by_email: null,
+              created_at: "2026-12-01T00:00:00Z",
+            },
+          ],
+          error: null,
+        };
+      }
+      if (fn === "get_my_point_appeals") {
+        return {
+          data: [
+            {
+              id: 88,
+              point_entry_id: null,
+              reason: "Undone appeal",
+              status: "resolved",
+              reviewer_reply: "Moderation action was undone.",
+              reviewed_by_name: "Developer",
+              reviewed_at: "2026-12-01T01:00:00Z",
+              closed_at: "2026-12-01T01:00:00Z",
+              closed_by_name: "Developer",
+              needs_moderator_attention: false,
+              created_at: "2026-12-01T00:00:00Z",
+              penalty_points: -25,
+              penalty_description: "Removed reported place: Oakes Path",
+            },
+          ],
+          error: null,
+        };
+      }
+      return { data: [], error: null };
+    },
+    from: (table) => {
+      if (table === "report_messages") {
+        return {
+          select: () => ({
+            in: () => ({
+              order: () => ({
+                order: async () => ({
+                  data: [
+                    {
+                      id: 1,
+                      report_type: "place",
+                      report_id: 101,
+                      sender_role: "developer",
+                      sender_label: "Dev",
+                      body: "Reply 1",
+                      created_at: "2026-12-01T00:01:00Z",
+                    },
+                    {
+                      id: 2,
+                      report_type: "place",
+                      report_id: 102,
+                      sender_role: "user",
+                      sender_label: "Slug 2222",
+                      body: "Question from second reporter",
+                      created_at: "2026-12-01T00:02:00Z",
+                    },
+                  ],
+                  error: null,
+                }),
+              }),
+            }),
+          }),
+        };
+      }
+      if (table === "appeal_messages") {
+        return {
+          select: () => ({
+            in: () => ({
+              order: () => ({
+                order: async () => ({ data: [], error: null }),
+              }),
+            }),
+          }),
+        };
+      }
+      return {
+        select: () => ({
+          in: () => ({
+            order: () => ({
+              order: async () => ({ data: [], error: null }),
+            }),
+          }),
+        }),
+      };
+    },
+  };
+
+  const history = await modMod.getModerationHistory(client, "all");
+  assert.equal(history[0].reportThreads?.length, 2);
+  assert.equal(history[0].reportThreads?.[1].reportId, 102);
+  assert.equal(
+    history[0].reportThreads?.[1].messages?.[0].body,
+    "Question from second reporter",
+  );
+
+  const appeals = await getMyPointAppeals(client);
+  assert.equal(appeals[0].pointEntryId, null);
+  assert.equal(appeals[0].status, "resolved");
+  assert.equal(appeals[0].penaltyPoints, -25);
+});

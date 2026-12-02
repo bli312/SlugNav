@@ -50,6 +50,14 @@ export interface ModeratorEntry {
   createdAt: string;
 }
 
+export interface ModerationReportThread {
+  reportId: number;
+  reporterName: string;
+  reason?: string;
+  closedAt: string | null;
+  messages?: ThreadMessage[];
+}
+
 export interface ModerationHistoryItem {
   id: number;
   targetType: "place" | "comment" | "photo";
@@ -60,6 +68,7 @@ export interface ModerationHistoryItem {
   actorRole: ModeratorRole;
   penaltyPoints: number;
   reportIds?: number[];
+  reportThreads?: ModerationReportThread[];
   anyOpenReport?: boolean;
   hasUserMessage?: boolean;
   messages?: ThreadMessage[];
@@ -83,7 +92,7 @@ export interface ReportFollowupItem {
 
 export interface ModerationAppealItem {
   appealId: number;
-  pointEntryId: number;
+  pointEntryId: number | null;
   appellantName: string;
   penaltyPoints: number;
   penaltyDescription: string;
@@ -293,7 +302,8 @@ export async function getModerationQueue(
     !appealsRes.error && Array.isArray(appealsRes.data)
       ? (appealsRes.data as Record<string, unknown>[]).map((row) => ({
           appealId: Number(row.appeal_id),
-          pointEntryId: Number(row.point_entry_id),
+          pointEntryId:
+            row.point_entry_id != null ? Number(row.point_entry_id) : null,
           appellantName: String(row.appellant_name ?? ""),
           penaltyPoints: Number(row.penalty_points ?? 0),
           penaltyDescription: String(row.penalty_description ?? ""),
@@ -360,32 +370,60 @@ export async function getModerationHistory(
     throw new Error(error?.message || "Could not load moderation history.");
   }
   const items: ModerationHistoryItem[] = data.map(
-    (row: Record<string, unknown>) => ({
-      id: Number(row.id),
-      targetType: row.target_type as ModerationHistoryItem["targetType"],
-      targetId: Number(row.target_id),
-      targetLabel: String(row.target_label ?? ""),
-      actionType: row.action_type as ModerationHistoryItem["actionType"],
-      actorEmail: String(row.actor_email ?? ""),
-      actorRole: (row.actor_role as ModeratorRole | undefined) ?? "reviewer",
-      penaltyPoints: Number(row.penalty_points ?? 0),
-      reportIds: Array.isArray(row.report_ids)
+    (row: Record<string, unknown>) => {
+      const reportIds = Array.isArray(row.report_ids)
         ? (row.report_ids as number[]).map(Number)
-        : [],
-      anyOpenReport:
-        row.any_open_report !== undefined ? Boolean(row.any_open_report) : true,
-      hasUserMessage:
-        row.has_user_message !== undefined
-          ? Boolean(row.has_user_message)
-          : false,
-      undoneAt: (row.undone_at as string | null) ?? null,
-      undoneByEmail: (row.undone_by_email as string | null) ?? null,
-      createdAt: String(row.created_at ?? ""),
-    }),
+        : [];
+      const rawThreads = Array.isArray(row.report_threads)
+        ? (row.report_threads as Record<string, unknown>[])
+        : [];
+      const anyOpen =
+        row.any_open_report !== undefined ? Boolean(row.any_open_report) : true;
+      const reportThreads: ModerationReportThread[] =
+        rawThreads.length > 0
+          ? rawThreads.map((t) => ({
+              reportId: Number(t.report_id),
+              reporterName: String(t.reporter_name ?? "Reporter"),
+              reason: t.reason != null ? String(t.reason) : undefined,
+              closedAt: (t.closed_at as string | null) ?? null,
+            }))
+          : reportIds.map((rid, idx) => ({
+              reportId: rid,
+              reporterName:
+                reportIds.length > 1 ? `Reporter #${idx + 1}` : "Reporter",
+              closedAt: anyOpen ? null : String(row.created_at ?? ""),
+            }));
+
+      return {
+        id: Number(row.id),
+        targetType: row.target_type as ModerationHistoryItem["targetType"],
+        targetId: Number(row.target_id),
+        targetLabel: String(row.target_label ?? ""),
+        actionType: row.action_type as ModerationHistoryItem["actionType"],
+        actorEmail: String(row.actor_email ?? ""),
+        actorRole: (row.actor_role as ModeratorRole | undefined) ?? "reviewer",
+        penaltyPoints: Number(row.penalty_points ?? 0),
+        reportIds,
+        reportThreads,
+        anyOpenReport: anyOpen,
+        hasUserMessage:
+          row.has_user_message !== undefined
+            ? Boolean(row.has_user_message)
+            : false,
+        undoneAt: (row.undone_at as string | null) ?? null,
+        undoneByEmail: (row.undone_by_email as string | null) ?? null,
+        createdAt: String(row.created_at ?? ""),
+      };
+    },
   );
 
   const allReportIds = Array.from(
-    new Set(items.flatMap((i) => i.reportIds ?? [])),
+    new Set(
+      items.flatMap((i) => [
+        ...(i.reportIds ?? []),
+        ...(i.reportThreads?.map((t) => t.reportId) ?? []),
+      ]),
+    ),
   );
   if (allReportIds.length > 0 && typeof client?.from === "function") {
     try {
@@ -412,7 +450,12 @@ export async function getModerationHistory(
           grouped.set(key, list);
         }
         for (const item of items) {
-          const firstReportId = item.reportIds?.[0];
+          for (const thread of item.reportThreads ?? []) {
+            thread.messages = grouped.get(
+              `${item.targetType}-${thread.reportId}`,
+            );
+          }
+          const firstReportId = item.reportThreads?.[0]?.reportId;
           if (firstReportId != null) {
             item.messages = grouped.get(`${item.targetType}-${firstReportId}`);
           }
@@ -637,7 +680,8 @@ export async function getAppealHistory(
     data as Record<string, unknown>[]
   ).map((row) => ({
     appealId: Number(row.appeal_id),
-    pointEntryId: Number(row.point_entry_id),
+    pointEntryId:
+      row.point_entry_id != null ? Number(row.point_entry_id) : null,
     appellantName: String(row.appellant_name ?? ""),
     penaltyPoints: Number(row.penalty_points ?? 0),
     penaltyDescription: String(row.penalty_description ?? ""),
