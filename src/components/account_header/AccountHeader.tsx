@@ -10,6 +10,7 @@ interface AccountHeaderProps {
   onNavigateFeedbackReports?: () => void;
   onNavigateLeaderboard?: () => void;
   onNavigateSettings?: () => void;
+  onNavigateAbout?: () => void;
 }
 
 export default function AccountHeader({
@@ -20,6 +21,7 @@ export default function AccountHeader({
   onNavigateFeedbackReports,
   onNavigateLeaderboard,
   onNavigateSettings,
+  onNavigateAbout,
 }: AccountHeaderProps) {
   return (
     <View style={styles.header}>
@@ -36,6 +38,7 @@ export default function AccountHeader({
           onNavigateFeedbackReports={onNavigateFeedbackReports}
           onNavigateLeaderboard={onNavigateLeaderboard}
           onNavigateSettings={onNavigateSettings}
+          onNavigateAbout={onNavigateAbout}
         />
       </View>
     </View>

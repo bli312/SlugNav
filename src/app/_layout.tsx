@@ -8,13 +8,16 @@ import { useSupabaseAutoRefresh } from "@/hooks/use-supabase-auto-refresh";
 import { AuthProvider, useAuth } from "@/providers/auth-provider";
 import { PointsToastProvider } from "@/components/leaderboard/PointsToast";
 import { ReminderProvider } from "@/providers/reminder-provider";
+import { WalkthroughProvider } from "@/providers/walkthrough-provider";
 
 export default function RootLayout() {
   return (
     <AuthProvider>
       <ReminderProvider>
         <PointsToastProvider>
-          <RootNavigator />
+          <WalkthroughProvider>
+            <RootNavigator />
+          </WalkthroughProvider>
         </PointsToastProvider>
       </ReminderProvider>
     </AuthProvider>
@@ -66,6 +69,7 @@ function RootNavigator() {
         <Stack.Protected guard={!session}>
           <Stack.Screen name="login" />
         </Stack.Protected>
+        <Stack.Screen name="about" />
         <Stack.Screen name="auth/callback" />
       </Stack>
     </>

@@ -11,6 +11,7 @@ interface SandwichBarProps {
   onNavigateFeedbackReports?: () => void;
   onNavigateLeaderboard?: () => void;
   onNavigateSettings?: () => void;
+  onNavigateAbout?: () => void;
 }
 
 // material design icons does not use react native stylesheet
@@ -27,6 +28,7 @@ export default function SandwichBar({
   onNavigateFeedbackReports,
   onNavigateLeaderboard,
   onNavigateSettings,
+  onNavigateAbout,
 }: SandwichBarProps) {
   const [open, setOpen] = useState(false);
   const animation = useRef(new Animated.Value(0)).current;
@@ -55,7 +57,7 @@ export default function SandwichBar({
     }),
     barWidth = animation.interpolate({
       inputRange: [0, 1],
-      outputRange: [42.5, 250],
+      outputRange: [42.5, onNavigateAbout ? 295 : 250],
     });
 
   return (
@@ -90,6 +92,7 @@ export default function SandwichBar({
             onNavigateFeedbackReports={onNavigateFeedbackReports}
             onNavigateLeaderboard={onNavigateLeaderboard}
             onNavigateSettings={onNavigateSettings}
+            onNavigateAbout={onNavigateAbout}
           />
         </Animated.View>
         <Animated.View style={{ transform: [{ rotate }] }}>
