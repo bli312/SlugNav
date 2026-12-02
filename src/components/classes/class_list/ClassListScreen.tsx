@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -14,6 +15,9 @@ import useClasses from "./useClasses";
 import type { ClassView } from "./types.ts";
 import Searchbar from "../../search/Searchbar";
 import { matchesClass } from "./classData";
+import { colors, typography } from "../../ui/theme";
+import Tabs from "../../ui/Tabs";
+import WeeklyCalendar from "../weekly-calendar/WeeklyCalendar";
 
 export default function ClassListScreen() {
   const { session } = useAuth();
@@ -23,9 +27,10 @@ export default function ClassListScreen() {
 }
 
 function ClassesForUser({ userId }: { userId: string }) {
-  const { classes, loading, error, pendingId, updateClass, addManualClass } =
+  const { classes, loading, error, pendingIds, updateClass, addManualClass } =
     useClasses(userId);
   const [view, setView] = useState<ClassView>("schedule");
+  const [layout, setLayout] = useState<"calendar" | "list">("calendar");
   const [showManual, setShowManual] = useState(false);
   const [search, setSearch] = useState("");
 
@@ -44,54 +49,88 @@ function ClassesForUser({ userId }: { userId: string }) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator
-          color="#174B35"
+          color={colors.primary}
           accessibilityLabel="Loading classes"
         />
       </View>
     );
   }
+  const filtered = classes.filter(
+    (item) =>
+      (view === "schedule" ? item.saved : item.ownerId === null) &&
+      matchesClass(item, search),
+  );
+  const loadError = error && !error.classId ? error.message : null;
+  const header = (
+    <View style={styles.header}>
+      <ClassListHeader
+        view={view}
+        onViewChange={setView}
+        error={loadError}
+        onAddManual={() => setShowManual(true)}
+      />
+      <Searchbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder="Search classes"
+      />
+      {view === "schedule" && (
+        <Tabs
+          options={[
+            { value: "calendar", label: "Calendar view" },
+            { value: "list", label: "List view" },
+          ]}
+          value={layout}
+          onChange={setLayout}
+        />
+      )}
+    </View>
+  );
+  const empty = loadError ? undefined : (
+    <Text style={styles.empty}>
+      {search.trim()
+        ? "No matching classes."
+        : view === "schedule"
+          ? "No saved classes yet."
+          : "No classes available yet."}
+    </Text>
+  );
+  if (view === "schedule" && layout === "calendar") {
+    return (
+      <ScrollView
+        style={styles.screen}
+        contentContainerStyle={[styles.list, styles.calendar]}
+        keyboardShouldPersistTaps="handled"
+      >
+        {header}
+        {filtered.length ? (
+          <WeeklyCalendar
+            classes={filtered}
+            pendingIds={pendingIds}
+            error={error}
+            onRemove={(item) => void updateClass(item, true)}
+          />
+        ) : (
+          empty
+        )}
+      </ScrollView>
+    );
+  }
   return (
     <FlatList
       style={styles.screen}
-      data={classes.filter(
-        (item) =>
-          (view === "schedule" ? item.saved : item.ownerId === null) &&
-          matchesClass(item, search),
-      )}
+      data={filtered}
       keyExtractor={(item) => item.id}
       contentContainerStyle={styles.list}
-      ListHeaderComponent={
-        <View style={styles.header}>
-          <ClassListHeader
-            view={view}
-            onViewChange={setView}
-            error={error}
-            busy={pendingId !== null}
-            onAddManual={() => setShowManual(true)}
-          />
-          <Searchbar
-            search={search}
-            onSearchChange={setSearch}
-            placeholder="Search classes"
-          />
-        </View>
-      }
-      ListEmptyComponent={
-        error ? undefined : (
-          <Text style={styles.empty}>
-            {search.trim()
-              ? "No matching classes."
-              : view === "schedule"
-                ? "No saved classes yet. Browse classes or add your own."
-                : "No classes available yet."}
-          </Text>
-        )
-      }
+      keyboardShouldPersistTaps="handled"
+      ListHeaderComponent={header}
+      ListEmptyComponent={empty}
       renderItem={({ item }) => (
         <ClassCard
           item={item}
           view={view}
-          pendingId={pendingId}
+          pending={pendingIds.has(item.id)}
+          error={error}
           onPress={() => void updateClass(item, view === "schedule")}
         />
       )}
@@ -101,13 +140,13 @@ function ClassesForUser({ userId }: { userId: string }) {
 
 const styles = StyleSheet.create({
   header: { gap: 8 },
-  screen: { flex: 1, backgroundColor: "#F6F8F5" },
+  screen: { flex: 1, backgroundColor: colors.background },
   centered: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
     padding: 16,
-    backgroundColor: "#F6F8F5",
+    backgroundColor: colors.background,
   },
   list: {
     padding: 16,
@@ -116,11 +155,10 @@ const styles = StyleSheet.create({
     maxWidth: 480,
     alignSelf: "center",
   },
+  calendar: { maxWidth: 1100 },
   empty: {
+    ...typography.detail,
     paddingVertical: 20,
-    fontSize: 15,
-    color: "#526259",
     textAlign: "center",
-    lineHeight: 22,
   },
 });

@@ -138,6 +138,61 @@ function displayedRoute() {
     : undefined;
 }
 
+test("both route fields use full-screen search with the same persistent filters", async () => {
+  const user = await openRoutePlanner();
+  const map = () =>
+    screen.getByTestId("map-area", { includeHiddenElements: true });
+  for (const field of ["From", "To"] as const) {
+    await user.press(screen.getByRole("button", { name: field }));
+    expect(map()).toHaveStyle({ display: "none" });
+    expect(
+      screen.queryByRole("button", { name: "Add place" }),
+    ).not.toBeOnTheScreen();
+    await user.type(
+      screen.getByLabelText("Search classes and places"),
+      "Sample",
+    );
+    await user.press(screen.getByRole("button", { name: /^Filters/ }));
+    if (field === "From")
+      await user.press(screen.getByRole("checkbox", { name: "Classrooms" }));
+    expect(
+      screen.getByRole("checkbox", { name: "Classrooms" }),
+    ).not.toBeChecked();
+    await user.press(screen.getByRole("button", { name: "Close filters" }));
+    expect(screen.queryByText(room.name)).not.toBeOnTheScreen();
+    expect(screen.getByText(fountain.name)).toBeOnTheScreen();
+    await user.press(screen.getByRole("button", { name: "Back to route" }));
+    expect(map()).not.toHaveStyle({ display: "none" });
+  }
+});
+
+test("route and main search share the Distance filter without hiding the selected endpoint", async () => {
+  const user = await openRoutePlanner();
+  await user.press(screen.getByRole("button", { name: "To" }));
+  await user.press(screen.getByRole("button", { name: "Filters" }));
+  await user.press(
+    screen.getByRole("radio", { name: "Near me (within 1,000 ft)" }),
+  );
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+  await user.type(screen.getByLabelText("Search classes and places"), "Sample");
+  expect(await screen.findByText(room.name)).toBeOnTheScreen();
+  expect(screen.queryByText(fountain.name)).not.toBeOnTheScreen();
+  expect(screen.queryByText(/CSE 101/)).not.toBeOnTheScreen();
+  await user.press(screen.getByText(room.name));
+  expect(screen.getByRole("button", { name: "To" })).toHaveTextContent(
+    room.name,
+    { exact: false },
+  );
+  expect(screen.getByTestId("map-area")).not.toHaveStyle({ display: "none" });
+  await user.press(screen.getByRole("button", { name: "Close route" }));
+  expect(
+    screen.getByRole("button", { name: "Filters · Near me" }),
+  ).toBeOnTheScreen();
+  await user.type(screen.getByLabelText("Search classes and places"), "Sample");
+  expect(screen.getByText(room.name)).toBeOnTheScreen();
+  expect(screen.queryByText(fountain.name)).not.toBeOnTheScreen();
+});
+
 test("US-3.3-T-2 AC1: opens with current location and the selected destination", async () => {
   const user = userEvent.setup();
   await render(<CampusSearch />);
@@ -178,7 +233,10 @@ test("US-3.3-T-2 AC2: lets the user choose From and To through search and switch
     ["To", room],
   ] as const) {
     await user.press(screen.getByRole("button", { name: field }));
-    await user.type(screen.getByLabelText("Search classes and places"), "Sample");
+    await user.type(
+      screen.getByLabelText("Search classes and places"),
+      "Sample",
+    );
     expect(screen.getByText(/CSE 101/)).toBeOnTheScreen();
     await user.press(screen.getByText(place.name));
   }

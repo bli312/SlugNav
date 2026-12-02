@@ -9,7 +9,6 @@ import {
 import type { WebViewProps } from "react-native-webview";
 
 import CampusSearch from "../../src/components/search/CampusSearch";
-import FlatListSearch from "../../src/components/search/FlatListSearch";
 import * as placesApi from "../../src/components/places/places";
 import * as classesApi from "../../src/components/classes/class_list/GetClasses";
 
@@ -92,12 +91,12 @@ test("typing a search covers the map with the results", async () => {
   ).not.toBeOnTheScreen();
 });
 
-test("Show on map closes the results and shows the place on the map", async () => {
+test("selecting a result closes the results and shows the place on the map", async () => {
   const user = userEvent.setup();
   await render(<CampusSearch />);
   await user.type(searchBox(), "Sample Room");
   await user.press(
-    await screen.findByRole("button", { name: "Show on map: Sample Room" }),
+    await screen.findByRole("button", { name: "Sample Room Classroom" }),
   );
 
   mapIsShown();
@@ -110,15 +109,24 @@ test("Show on map closes the results and shows the place on the map", async () =
   ).toBeOnTheScreen();
 });
 
-test("only results with a map location get a Show on map button", async () => {
+test("each place has one click target and classes without a location cannot be opened", async () => {
   const user = userEvent.setup();
   await render(<CampusSearch />);
   await user.type(searchBox(), "Sample");
   await screen.findByText("2 results");
   expect(
-    screen.getAllByRole("button", { name: /^Show on map: / }),
+    screen.getAllByRole("button", { name: "Sample Room Classroom" }),
   ).toHaveLength(1);
+  expect(
+    screen.queryByRole("button", { name: /TEST 101/ }),
+  ).not.toBeOnTheScreen();
+  expect(
+    screen.queryByRole("button", { name: /^Show on map/ }),
+  ).not.toBeOnTheScreen();
   expect(screen.getByText("Map location unavailable")).toBeOnTheScreen();
+  await user.press(screen.getByText("TEST 101 · Sample Seminar"));
+  mapIsHidden();
+  expect(screen.getByText("2 results")).toBeOnTheScreen();
 });
 
 test("Back to map keeps the search, and focusing the search box reopens it", async () => {
@@ -138,26 +146,4 @@ test("Back to map keeps the search, and focusing the search box reopens it", asy
   fireEvent(searchBox(), "focus");
   expect(await screen.findByText("2 results")).toBeOnTheScreen();
   mapIsHidden();
-});
-
-test("the results list keeps its short size and no action buttons by default", async () => {
-  await render(
-    <FlatListSearch
-      results={[
-        {
-          key: "place:1",
-          title: "Sample Room",
-          detail: "Classroom",
-          place: room,
-        },
-      ]}
-      onSelect={jest.fn()}
-    />,
-  );
-  expect(
-    screen.queryByRole("button", { name: /^Show on map/ }),
-  ).not.toBeOnTheScreen();
-  expect(
-    screen.getByRole("button", { name: "Sample Room Classroom" }),
-  ).toBeOnTheScreen();
 });

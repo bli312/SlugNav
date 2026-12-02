@@ -7,6 +7,9 @@ import {
   Text,
   View,
 } from "react-native";
+import Button from "../ui/Button";
+import { colors, typography } from "../ui/theme";
+import { getAnonymousSlug } from "../leaderboard/leaderboard";
 
 import type { PlacePhoto } from "./photos";
 
@@ -14,6 +17,7 @@ type Props = {
   photos: PlacePhoto[];
   placeName: string;
   userId?: string;
+  currentUserName?: string;
   onOpen: (index: number) => void;
   onDelete: (photo: PlacePhoto) => void;
 };
@@ -24,6 +28,7 @@ export default function PhotoThumbnails({
   photos,
   placeName,
   userId,
+  currentUserName,
   onOpen,
   onDelete,
 }: Props) {
@@ -42,15 +47,19 @@ export default function PhotoThumbnails({
               style={styles.image}
             />
           </Pressable>
+          <Text numberOfLines={1} style={styles.authorText}>
+            {photo.userId === userId
+              ? currentUserName || photo.authorName || "You"
+              : photo.authorName || getAnonymousSlug(photo.userId)}
+          </Text>
           {photo.userId === userId && (
-            <Pressable
-              accessibilityRole="button"
+            <Button
+              title="Delete"
+              variant="danger"
               accessibilityLabel="Delete your photo"
               onPress={() => onDelete(photo)}
               style={styles.deleteButton}
-            >
-              <Text style={styles.deleteText}>Delete</Text>
-            </Pressable>
+            />
           )}
         </View>
       ))}
@@ -65,8 +74,11 @@ const styles = StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: 6,
-    backgroundColor: "#E4E9E5",
+    backgroundColor: colors.border,
+  },
+  authorText: {
+    ...typography.detail,
+    maxWidth: 120,
   },
   deleteButton: { alignSelf: "flex-start" },
-  deleteText: { color: "#A12828", fontSize: 13 },
 });

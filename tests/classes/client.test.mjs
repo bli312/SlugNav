@@ -74,7 +74,14 @@ test("loading classes restores saved status and meeting details from the databas
   assert.equal(classes[0].title, "Software Engineering");
   assert.equal(classes[1].saved, false);
   assert.deepEqual(classes[0].meetings, [
-    { days: "Mon, Wed", time: "09:30–10:45", location: "Room 12" },
+    {
+      days: "Mon, Wed",
+      time: "09:30–10:45",
+      location: "Room 12",
+      daysOfWeek: [1, 3],
+      startTime: "09:30:00",
+      endTime: "10:45:00",
+    },
   ]);
 });
 

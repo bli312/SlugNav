@@ -1,5 +1,11 @@
 import { beforeEach, expect, jest, test } from "@jest/globals";
-import { render, screen, userEvent } from "@testing-library/react-native";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  userEvent,
+} from "@testing-library/react-native";
 
 import ClassListScreen from "../../src/components/classes/class_list/ClassListScreen";
 import ManualClassForm from "../../src/components/classes/class_list/ManualClassForm";
@@ -78,10 +84,14 @@ test("manual fields start blank and meeting days can be selected and cleared", a
   expect(monday).not.toBeChecked();
 });
 
-test("a failed class load shows an error instead of an empty catalog", async () => {
+test("a failed class load shows an error instead of an empty schedule or catalog", async () => {
   api.getClasses.mockRejectedValueOnce(new Error("Synthetic load failure"));
   const user = userEvent.setup();
   await render(<ClassListScreen />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not load classes.",
+  );
+  expect(screen.queryByText("No saved classes yet.")).not.toBeOnTheScreen();
   await user.press(screen.getByRole("tab", { name: "Browse classes" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Could not load classes.",
@@ -128,6 +138,59 @@ test("a failed catalog save shows an error and stays unsaved", async () => {
   expect(screen.queryByText("Catalog class")).not.toBeOnTheScreen();
 });
 
+test("class saves run independently and only block duplicate actions on that class", async () => {
+  api.getClasses.mockResolvedValue([
+    catalog,
+    { ...catalog, id: "2", title: "Second class" },
+  ]);
+  let finishFirst!: () => void;
+  let failSecond!: (error: Error) => void;
+  api.saveClass
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirst = resolve;
+        }),
+    )
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((_, reject) => {
+          failSecond = reject;
+        }),
+    );
+  const user = userEvent.setup();
+  await render(<ClassListScreen />);
+  await user.press(screen.getByRole("tab", { name: "Browse classes" }));
+  await user.press(screen.getAllByRole("button", { name: "Save" })[0]);
+  const first = screen.getByRole("button", { name: "Saving…" });
+  expect(first).toBeDisabled();
+  await fireEvent.press(first);
+  expect(api.saveClass).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  await user.press(screen.getByRole("button", { name: "Save" }));
+  expect(api.saveClass).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByRole("button", { name: "Saving…" })).toHaveLength(2);
+
+  await user.press(screen.getByRole("tab", { name: "My schedule" }));
+  expect(
+    screen.getByRole("button", { name: "Add a manual class" }),
+  ).toBeEnabled();
+  await user.press(screen.getByRole("button", { name: "Add a manual class" }));
+  expect(screen.getByLabelText("Class name")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Cancel" }));
+  await user.press(screen.getByRole("tab", { name: "Browse classes" }));
+  expect(screen.getAllByRole("button", { name: "Saving…" })).toHaveLength(2);
+
+  await act(async () => finishFirst());
+  expect(screen.getByRole("button", { name: "Saved" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await act(async () => failSecond(new Error("Synthetic failure")));
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  expect(screen.getByRole("alert")).toHaveTextContent(/Could not save/);
+  await user.press(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getAllByRole("button", { name: "Saved" })).toHaveLength(2);
+});
+
 test.each(["catalog", "manual"])(
   "removing a %s class updates the schedule and catalog appropriately",
   async (kind: string) => {
@@ -139,6 +202,7 @@ test.each(["catalog", "manual"])(
     api.getClasses.mockResolvedValue([item]);
     const user = userEvent.setup();
     await render(<ClassListScreen />);
+    await user.press(screen.getByRole("tab", { name: "List view" }));
     await user.press(screen.getByRole("button", { name: "Remove" }));
     expect(screen.queryByText(item.title)).not.toBeOnTheScreen();
     expect(api.removeClass).toHaveBeenCalledWith(
@@ -213,6 +277,7 @@ test("creating a manual class with only its name saves it in My schedule and lea
   await user.press(screen.getByRole("button", { name: "Save to my schedule" }));
   expect(await screen.findByText("My own class")).toBeOnTheScreen();
   expect(screen.getByRole("tab", { name: "My schedule" })).toBeSelected();
+  await user.press(screen.getByRole("tab", { name: "List view" }));
   expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
   await user.press(screen.getByRole("tab", { name: "Browse classes" }));
   expect(screen.queryByText("My own class")).not.toBeOnTheScreen();

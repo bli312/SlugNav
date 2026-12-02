@@ -62,12 +62,7 @@ export function ReminderProvider({ children }: PropsWithChildren) {
 
   const run = useCallback(
     (draft?: ReminderSettings): Promise<boolean> => {
-      if (
-        Platform.OS === "web" ||
-        authLoading ||
-        !mounted.current ||
-        userId !== identity.current
-      )
+      if (authLoading || !mounted.current || userId !== identity.current)
         return Promise.resolve(false);
       // A foreground event from closing the permission dialog must not cancel Save.
       const operation = draft ? ++version.current : version.current;
@@ -89,22 +84,9 @@ export function ReminderProvider({ children }: PropsWithChildren) {
           }
           const client = getSupabase();
           let next: ReminderSettings;
-          let permissionAllowed = false;
           if (draft) {
             failure = "Could not save notification settings. Please try again.";
             validateReminderSettings(draft);
-            if (draft.enabled) {
-              await prepareNotifications();
-              if (!current()) return false;
-              permissionAllowed = await notificationPermission(true);
-              if (!current()) return false;
-              if (!permissionAllowed) {
-                setError(
-                  "Allow notifications in your phone's settings, then save again.",
-                );
-                return false;
-              }
-            }
             await writeReminderSettings(client, userId, draft);
             next = draft;
           } else {
@@ -113,22 +95,27 @@ export function ReminderProvider({ children }: PropsWithChildren) {
           if (!current()) return false;
           setSettings(next);
           setCanSave(true);
+          // Account preferences work everywhere; delivery depends on this device.
+          if (Platform.OS === "web") return true;
           failure = draft
             ? "Settings saved, but reminders could not be updated. Please retry."
             : "Could not update class reminders. Please retry.";
           if (!next.enabled) {
             await syncWeeklyReminders([]);
           } else {
-            permissionAllowed =
-              permissionAllowed || (await notificationPermission(false));
+            await prepareNotifications();
+            if (!current()) return false;
+            const permissionAllowed = await notificationPermission(
+              Boolean(draft),
+            );
             if (!current()) return false;
             if (!permissionAllowed) {
               await syncWeeklyReminders([]);
               if (current())
                 setError(
-                  "Notifications are blocked in your phone's settings. Allow them, then retry.",
+                  "Preferences are saved, but notifications are blocked in your phone's settings. Allow them, then retry.",
                 );
-              return false;
+              return current();
             }
             const classes = await getReminderClasses(client, userId);
             if (!current()) return false;
@@ -175,10 +162,6 @@ export function ReminderProvider({ children }: PropsWithChildren) {
     version.current++;
     setSettings(null);
     setCanSave(false);
-    if (Platform.OS === "web") {
-      setLoading(false);
-      return;
-    }
     if (authLoading) return;
     // Cleanup is independent of database requests, including a stalled request for an old account.
     void clearOtherAccountReminders(userId).catch(() => {
@@ -189,7 +172,6 @@ export function ReminderProvider({ children }: PropsWithChildren) {
   }, [userId, authLoading, refresh]);
 
   useEffect(() => {
-    if (Platform.OS === "web") return;
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") void refresh();
     });

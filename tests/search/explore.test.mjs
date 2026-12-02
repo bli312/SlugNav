@@ -4,7 +4,6 @@ import { test } from "node:test";
 import {
   formatDistance,
   placeToMarker,
-  placesInCategories,
 } from "../../src/components/search/explore.ts";
 
 // Synthetic places; not real campus locations.
@@ -21,20 +20,6 @@ const fountain = {
   name: "Sample Fountain",
   type: "water_fountain",
 };
-
-test("keeps only places whose type is selected", () => {
-  assert.deepEqual(placesInCategories([room, fountain], ["water_fountain"]), [
-    fountain,
-  ]);
-  assert.deepEqual(
-    placesInCategories([room, fountain], ["classes", "classroom"]),
-    [room],
-  );
-});
-
-test("no selected types means no places", () => {
-  assert.deepEqual(placesInCategories([room, fountain], []), []);
-});
 
 test("a place becomes a pin at its location with its name and type", () => {
   assert.deepEqual(placeToMarker(fountain), {

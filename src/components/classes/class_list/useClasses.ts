@@ -7,15 +7,15 @@ import {
   removeClass,
   saveClass,
 } from "./GetClasses";
-import type { ManualClassDraft, Class } from "./types.ts";
+import type { ManualClassDraft, Class, ClassError } from "./types.ts";
 
 export default function useClasses(userId: string) {
   const { refresh: refreshReminders } = useReminders();
   const [classes, setClasses] = useState<Class[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const updating = useRef(false);
+  const [error, setError] = useState<ClassError | null>(null);
+  const [pendingIds, setPendingIds] = useState(new Set<string>());
+  const updating = useRef(new Set<string>());
 
   useEffect(() => {
     let active = true;
@@ -24,7 +24,7 @@ export default function useClasses(userId: string) {
         const result = await getClasses(getSupabase());
         if (active) setClasses(result);
       } catch {
-        if (active) setError("Could not load classes.");
+        if (active) setError({ message: "Could not load classes." });
       } finally {
         if (active) setLoading(false);
       }
@@ -36,9 +36,9 @@ export default function useClasses(userId: string) {
   }, []);
 
   async function updateClass(item: Class, remove: boolean) {
-    if (updating.current || (!remove && item.saved)) return;
-    updating.current = true;
-    setPendingId(item.id);
+    if (updating.current.has(item.id) || (!remove && item.saved)) return;
+    updating.current.add(item.id);
+    setPendingIds(new Set(updating.current));
     setError(null);
     try {
       if (remove) await removeClass(getSupabase(), userId, item);
@@ -52,12 +52,13 @@ export default function useClasses(userId: string) {
       );
       void refreshReminders();
     } catch {
-      setError(
-        `Could not ${remove ? "remove" : "save"} the class. Please try again.`,
-      );
+      setError({
+        classId: item.id,
+        message: `Could not ${remove ? "remove" : "save"} the class. Please try again.`,
+      });
     } finally {
-      updating.current = false;
-      setPendingId(null);
+      updating.current.delete(item.id);
+      setPendingIds(new Set(updating.current));
     }
   }
 
@@ -68,5 +69,5 @@ export default function useClasses(userId: string) {
     void refreshReminders();
   }
 
-  return { classes, loading, error, pendingId, updateClass, addManualClass };
+  return { classes, loading, error, pendingIds, updateClass, addManualClass };
 }

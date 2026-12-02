@@ -1,46 +1,69 @@
 import React from "react";
-import { Button, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import Button from "../ui/Button";
+import { colors, surfaces, typography } from "../ui/theme";
 import type { WalkingRoute } from "../../lib/walkingRoute";
 import type { Class } from "../classes/class_list/types";
 import type { Place } from "../places/places";
-import FlatListSearch from "../search/FlatListSearch";
-import Searchbar from "../search/Searchbar";
-import {
-  searchCategories,
-  searchResults,
-  type SearchCategory,
-} from "../search/searchResults";
-import useRoutePlanner from "./useRoutePlanner";
-
-const categories = Object.keys(searchCategories) as SearchCategory[];
+import SearchPanel from "../search/SearchPanel";
+import type { SearchFilterState } from "../search/useSearchFilters";
+import useRoutePlanner, { type RouteField } from "./useRoutePlanner";
 
 type Props = {
   classes: Class[];
-  places: Place[];
+  filters: SearchFilterState;
   destination: Place | null;
   loading: boolean;
   searchError: string | null;
   route: WalkingRoute | null;
   onRouteChange: (route: WalkingRoute | null) => void;
   onClose: () => void;
+  editing: RouteField | null;
+  onEdit: (field: RouteField | null) => void;
 };
 
 export default function RoutePlanner({
   classes,
-  places,
+  filters,
   destination,
   loading,
   searchError,
   route,
   onRouteChange,
   onClose,
+  editing,
+  onEdit,
 }: Props) {
-  const planner = useRoutePlanner(destination, onRouteChange);
-  const results = searchResults(classes, places, planner.query, categories);
+  const planner = useRoutePlanner(destination, onRouteChange, editing, onEdit);
   const values = {
     From: planner.startLabel || "Choose starting point",
     To: planner.destination?.name || "Choose destination",
   };
+
+  if (editing)
+    return (
+      <SearchPanel
+        classes={classes}
+        filters={filters}
+        query={planner.query}
+        onQueryChange={planner.setQuery}
+        loading={loading}
+        error={searchError}
+        open
+        onSelect={planner.select}
+        onClose={() => onEdit(null)}
+        closeLabel="Back to route"
+      >
+        {editing === "From" && (
+          <Button
+            title="Current location"
+            variant="secondary"
+            disabled={!planner.currentLocation}
+            onPress={() => planner.select("current")}
+          />
+        )}
+      </SearchPanel>
+    );
 
   return (
     <View style={styles.container}>
@@ -57,44 +80,18 @@ export default function RoutePlanner({
           <Text style={styles.text}>{values[field]}</Text>
         </Pressable>
       ))}
-      {planner.editing && (
-        <>
-          <Searchbar
-            search={planner.query}
-            placeholder="Search classes and places"
-            onSearchChange={planner.setQuery}
-          />
-          {planner.editing === "From" && (
-            <Button
-              title="Current location"
-              color="#174B35"
-              disabled={!planner.currentLocation}
-              onPress={() => planner.select("current")}
-            />
-          )}
-          {Boolean(planner.query.trim()) &&
-            (loading ? (
-              <Text>Loading search results…</Text>
-            ) : searchError ? (
-              <Text accessibilityRole="alert" style={styles.error}>
-                {searchError}
-              </Text>
-            ) : (
-              <FlatListSearch results={results} onSelect={planner.select} />
-            ))}
-        </>
-      )}
       <View style={styles.buttons}>
-        <Button title="Close route" color="#174B35" onPress={onClose} />
+        <Button title="Close route" variant="secondary" onPress={onClose} />
         <Button
           title="Get route"
-          color="#174B35"
           disabled={!planner.canRequest}
           onPress={planner.request}
         />
       </View>
       {planner.busy && (
-        <Text accessibilityLiveRegion="polite">Getting route…</Text>
+        <Text style={typography.detail} accessibilityLiveRegion="polite">
+          Getting route…
+        </Text>
       )}
       {planner.error && (
         <Text accessibilityRole="alert" style={styles.error}>
@@ -112,16 +109,9 @@ export default function RoutePlanner({
 
 const styles = StyleSheet.create({
   container: { padding: 12, gap: 8 },
-  field: {
-    minHeight: 44,
-    padding: 10,
-    borderWidth: 1,
-    borderColor: "#ABB7AE",
-    borderRadius: 6,
-    backgroundColor: "#FFFFFF",
-  },
-  label: { fontWeight: "600", color: "#1D2E24" },
-  text: { color: "#1D2E24" },
+  field: surfaces.input,
+  label: typography.title,
+  text: typography.body,
   buttons: { flexDirection: "row", justifyContent: "space-between" },
-  error: { color: "#A12828" },
+  error: { ...typography.detail, color: colors.error },
 });

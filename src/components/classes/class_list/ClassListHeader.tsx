@@ -1,11 +1,13 @@
 import React from "react";
-import { Button, Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import Button from "../../ui/Button";
+import { colors, typography } from "../../ui/theme";
+import Tabs from "../../ui/Tabs";
 import type { ClassView } from "./types.ts";
 
 type Props = {
   view: ClassView;
   onViewChange: (view: ClassView) => void;
-  busy: boolean;
   onAddManual: () => void;
   error: string | null;
 };
@@ -13,34 +15,21 @@ type Props = {
 export default function ClassListHeader({
   view,
   onViewChange,
-  busy,
   onAddManual,
   error,
 }: Props) {
   return (
     <View style={styles.header}>
-      <View style={styles.tabs}>
-        {(["schedule", "catalog"] as const).map((tab) => (
-          <Pressable
-            key={tab}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: view === tab }}
-            onPress={() => onViewChange(tab)}
-            style={[styles.tab, view === tab && styles.activeTab]}
-          >
-            <Text style={[styles.label, view === tab && styles.activeLabel]}>
-              {tab === "schedule" ? "My schedule" : "Browse classes"}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      <Tabs
+        options={[
+          { value: "schedule", label: "My schedule" },
+          { value: "catalog", label: "Browse classes" },
+        ]}
+        value={view}
+        onChange={onViewChange}
+      />
       {view === "schedule" && (
-        <Button
-          title="Add a manual class"
-          color="#174B35"
-          disabled={busy}
-          onPress={onAddManual}
-        />
+        <Button title="Add a manual class" onPress={onAddManual} />
       )}
       {error && (
         <Text accessibilityRole="alert" style={styles.error}>
@@ -53,21 +42,5 @@ export default function ClassListHeader({
 
 const styles = StyleSheet.create({
   header: { gap: 12, marginBottom: 12 },
-  tabs: {
-    flexDirection: "row",
-    borderBottomWidth: 1,
-    borderBottomColor: "#D7DFD8",
-  },
-  tab: {
-    flex: 1,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    borderBottomWidth: 2,
-    borderBottomColor: "transparent",
-  },
-  activeTab: { borderBottomColor: "#174B35" },
-  label: { fontSize: 15, color: "#526259" },
-  activeLabel: { fontWeight: "600", color: "#174B35" },
-  error: { color: "#A12828" },
+  error: { ...typography.detail, color: colors.error },
 });

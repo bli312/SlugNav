@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import Button from "../ui/Button";
+import { colors, typography } from "../ui/theme";
 import * as ImagePicker from "expo-image-picker";
 
 import { getSupabase } from "@/lib/supabase";
@@ -17,12 +19,18 @@ import { preparePhoto } from "./preparePhoto";
 type Props = {
   place: Place;
   userId?: string;
+  currentUserName?: string;
   // Called after a successful upload, e.g. to show the points pop-up.
-  onPhotoAdded?: () => void;
+  onPhotoAdded?: (photo: PlacePhoto) => void;
 };
 
 // The Photos section of a place's details: view, add, and delete your photos.
-export default function PlacePhotos({ place, userId, onPhotoAdded }: Props) {
+export default function PlacePhotos({
+  place,
+  userId,
+  currentUserName,
+  onPhotoAdded,
+}: Props) {
   const [photos, setPhotos] = useState<PlacePhoto[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -61,8 +69,11 @@ export default function PlacePhotos({ place, userId, onPhotoAdded }: Props) {
       setUploading(true);
       const photo = await preparePhoto(asset.uri, asset.width);
       const saved = await uploadPlacePhoto(getSupabase(), place.id, photo);
-      setPhotos((current) => [saved, ...current]);
-      onPhotoAdded?.();
+      setPhotos((current) => [
+        { ...saved, authorName: currentUserName || saved.authorName },
+        ...current,
+      ]);
+      onPhotoAdded?.(saved);
     } catch (error) {
       setActionError(
         error instanceof Error ? error.message : "Could not add the photo.",
@@ -86,17 +97,12 @@ export default function PlacePhotos({ place, userId, onPhotoAdded }: Props) {
     <View style={styles.section}>
       <View style={styles.header}>
         <Text style={styles.heading}>Photos</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: uploading }}
+        <Button
+          title={uploading ? "Uploading…" : "Add photo"}
+          variant="secondary"
           disabled={uploading}
           onPress={() => void addPhoto()}
-          style={[styles.addButton, uploading && styles.addButtonBusy]}
-        >
-          <Text style={styles.addButtonText}>
-            {uploading ? "Uploading…" : "Add photo"}
-          </Text>
-        </Pressable>
+        />
       </View>
       {actionError && (
         <Text accessibilityRole="alert" style={styles.error}>
@@ -118,6 +124,7 @@ export default function PlacePhotos({ place, userId, onPhotoAdded }: Props) {
           photos={photos}
           placeName={place.name}
           userId={userId}
+          currentUserName={currentUserName}
           onOpen={setOpenIndex}
           onDelete={(photo) => void removePhoto(photo)}
         />
@@ -140,15 +147,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  heading: { fontSize: 16, fontWeight: "700", color: "#1D2E24" },
-  addButton: {
-    backgroundColor: "#174B35",
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-  },
-  addButtonBusy: { opacity: 0.6 },
-  addButtonText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
-  message: { color: "#526259" },
-  error: { color: "#A12828" },
+  heading: typography.title,
+  message: typography.detail,
+  error: { ...typography.detail, color: colors.error },
 });

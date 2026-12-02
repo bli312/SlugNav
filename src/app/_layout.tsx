@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { ActivityIndicator, View } from "react-native";
 import React from "react";
+import { colors } from "@/components/ui/theme";
 
 import { useSupabaseAutoRefresh } from "@/hooks/use-supabase-auto-refresh";
 import { AuthProvider, useAuth } from "@/providers/auth-provider";
@@ -44,7 +45,16 @@ function RootNavigator() {
   return (
     <>
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          headerTintColor: colors.primary,
+          headerStyle: { backgroundColor: colors.surface },
+          headerTitleStyle: { fontSize: 18, fontWeight: "600" },
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
         <Stack.Protected guard={Boolean(session)}>
           <Stack.Screen name="index" />
           <Stack.Screen name="classes" />

@@ -1,6 +1,11 @@
 import React from "react";
 import { beforeEach, expect, jest, test } from "@jest/globals";
-import { render, screen, userEvent, waitFor } from "@testing-library/react-native";
+import {
+  render,
+  screen,
+  userEvent,
+  waitFor,
+} from "@testing-library/react-native";
 import LeaderboardScreen from "../../src/components/leaderboard/LeaderboardScreen";
 import * as leaderboardApi from "../../src/components/leaderboard/leaderboard";
 
@@ -8,13 +13,15 @@ let mockAuthUser: { id: string } | null = { id: "user-1" };
 
 jest.mock("@/providers/auth-provider", () => ({
   useAuth: () => ({ session: mockAuthUser ? { user: mockAuthUser } : null }),
-  useOptionalAuth: () => ({ session: mockAuthUser ? { user: mockAuthUser } : null }),
+  useOptionalAuth: () => ({
+    session: mockAuthUser ? { user: mockAuthUser } : null,
+  }),
 }));
 jest.mock("@/lib/supabase", () => ({ getSupabase: () => ({}) }));
 jest.mock("../../src/components/leaderboard/leaderboard", () => ({
-  ...jest.requireActual<typeof import("../../src/components/leaderboard/leaderboard")>(
-    "../../src/components/leaderboard/leaderboard",
-  ),
+  ...jest.requireActual<
+    typeof import("../../src/components/leaderboard/leaderboard")
+  >("../../src/components/leaderboard/leaderboard"),
   getLeaderboard: jest.fn(),
   getUserRank: jest.fn(),
   updateDisplayName: jest.fn(),
@@ -71,8 +78,8 @@ test("US-3.2-T-1 renders student standing banner and highlights logged-in studen
 
   // Current student info in banner and leaderboard list
   expect(screen.getAllByText("Sammy Slug").length).toBe(2);
-  expect(screen.getAllByText("150 pts").length).toBe(2);
-  expect(screen.getByText("6")).toBeOnTheScreen();
+  expect(screen.getByText("150 pts")).toBeOnTheScreen();
+  expect(screen.getByText("150 pts · 6 contributions")).toBeOnTheScreen();
   expect(screen.getAllByText("🥇 #1").length).toBe(2);
 
   // Leaderboard entries rendered
@@ -113,11 +120,13 @@ test("US-3.2-T-1 allows editing display name and updating on screen", async () =
   await render(<LeaderboardScreen />);
 
   await waitFor(() => {
-    expect(screen.getByText("✏️ Edit Display Name")).toBeOnTheScreen();
+    expect(screen.getByText("Edit display name")).toBeOnTheScreen();
   });
 
   // Click edit display name
-  await user.press(screen.getByRole("button", { name: "Change your display name" }));
+  await user.press(
+    screen.getByRole("button", { name: "Change your display name" }),
+  );
 
   const input = screen.getByLabelText("Enter display name");
   expect(input).toBeOnTheScreen();
@@ -150,10 +159,12 @@ test("US-3.2-T-1 handles cancel and error when editing display name", async () =
   await render(<LeaderboardScreen />);
 
   await waitFor(() => {
-    expect(screen.getByText("✏️ Edit Display Name")).toBeOnTheScreen();
+    expect(screen.getByText("Edit display name")).toBeOnTheScreen();
   });
 
-  await user.press(screen.getByRole("button", { name: "Change your display name" }));
+  await user.press(
+    screen.getByRole("button", { name: "Change your display name" }),
+  );
   const input = screen.getByLabelText("Enter display name");
   await user.type(input, "Something");
 
@@ -190,12 +201,14 @@ test("US-3.2-T-1 displays empty state when there are no contributors yet", async
   });
 
   expect(screen.getByText("Unranked")).toBeOnTheScreen();
-  expect(screen.getByText("0 pts")).toBeOnTheScreen();
+  expect(screen.getByText("0 pts · 0 contributions")).toBeOnTheScreen();
 });
 
 test("US-3.2-T-1 displays error and allows retrying fetch", async () => {
   const user = userEvent.setup();
-  api.getLeaderboard.mockRejectedValueOnce(new Error("Network connection lost."));
+  api.getLeaderboard.mockRejectedValueOnce(
+    new Error("Network connection lost."),
+  );
 
   await render(<LeaderboardScreen />);
 

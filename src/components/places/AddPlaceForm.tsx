@@ -1,10 +1,13 @@
 import React, { useRef, useState } from "react";
-import { Button, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
+import Button from "../ui/Button";
+import { colors, surfaces, typography } from "../ui/theme";
 import { getSupabase } from "@/lib/supabase";
 import type { MapLocation } from "../leaflet/mapLocation";
 import { createPlace, type Place } from "./places";
 import PlaceTypePicker from "./PlaceTypePicker";
 import { usePointsToast } from "../leaderboard/PointsToast";
+import { getContributionPointStatus } from "../leaderboard/leaderboard";
 
 type Props = {
   location: MapLocation | null;
@@ -26,8 +29,18 @@ export default function AddPlaceForm({ location, onSaved, onCancel }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const savedPlace = await createPlace(getSupabase(), name, type, location);
-      showPointsToast(50, `Added campus place: ${savedPlace.name}`);
+      const client = getSupabase();
+      const savedPlace = await createPlace(client, name, type, location);
+      const status = await getContributionPointStatus(
+        client,
+        "place",
+        String(savedPlace.id),
+        50,
+        `Added campus place: ${savedPlace.name}`,
+      );
+      showPointsToast(status.points, status.message, {
+        allowZero: status.allowZero,
+      });
       onSaved(savedPlace);
     } catch (cause) {
       setError(
@@ -41,14 +54,11 @@ export default function AddPlaceForm({ location, onSaved, onCancel }: Props) {
 
   return (
     <View style={styles.form}>
-      <View style={styles.noticeBubble}>
-        <Text style={styles.noticeIcon}>ℹ️</Text>
-        <Text style={styles.noticeText}>
-          Creation is for all UCSC users.
-        </Text>
-      </View>
+      <Text style={typography.detail}>
+        Places you add are visible to all UCSC users.
+      </Text>
 
-      <Text>
+      <Text style={typography.body}>
         {location
           ? "Location selected. Tap the map to move the pin."
           : "Tap the map to choose a location."}
@@ -70,13 +80,12 @@ export default function AddPlaceForm({ location, onSaved, onCancel }: Props) {
       <View style={styles.actions}>
         <Button
           title={busy ? "Saving…" : "Save place"}
-          color="#174B35"
           disabled={busy}
           onPress={() => void save()}
         />
         <Button
           title="Cancel"
-          color="#174B35"
+          variant="secondary"
           disabled={busy}
           onPress={onCancel}
         />
@@ -86,34 +95,8 @@ export default function AddPlaceForm({ location, onSaved, onCancel }: Props) {
 }
 
 const styles = StyleSheet.create({
-  form: { padding: 12, gap: 8, backgroundColor: "#F6F8F5" },
-  noticeBubble: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#E8F0EA",
-    borderWidth: 1,
-    borderColor: "#B8D5C0",
-    borderRadius: 8,
-    padding: 10,
-    gap: 8,
-  },
-  noticeIcon: {
-    fontSize: 16,
-  },
-  noticeText: {
-    color: "#174B35",
-    fontSize: 13,
-    fontWeight: "500",
-    flex: 1,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: "#ABB7AE",
-    borderRadius: 6,
-    padding: 12,
-    backgroundColor: "#fff",
-    color: "#1D2E24",
-  },
+  form: { padding: 12, gap: 8, backgroundColor: colors.background },
+  input: surfaces.input,
   actions: { flexDirection: "row", justifyContent: "space-between" },
-  error: { color: "#A12828" },
+  error: { ...typography.detail, color: colors.error },
 });
