@@ -48,28 +48,37 @@ export default function PhotoViewer({
 
   return (
     <Modal visible animationType="fade" onRequestClose={onClose}>
-      <View style={styles.screen}>
-        <Image
-          accessibilityLabel={`Photo ${position} of ${placeName}`}
-          source={{ uri: photo.url }}
-          resizeMode="contain"
-          style={styles.image}
-        />
-        <Text style={styles.position}>{position}</Text>
-        <View style={styles.controls}>
-          <ViewerButton
-            label="Previous"
-            disabled={index === 0}
-            onPress={() => onIndexChange(index - 1)}
+      {/* Clicking the dark area around the photo closes the viewer. */}
+      <Pressable
+        testID="photo-viewer-backdrop"
+        accessible={false}
+        onPress={onClose}
+        style={styles.screen}
+      >
+        {/* Clicks on the photo and controls stay inside the viewer. */}
+        <Pressable accessible={false} onPress={() => {}} style={styles.content}>
+          <Image
+            accessibilityLabel={`Photo ${position} of ${placeName}`}
+            source={{ uri: photo.url }}
+            resizeMode="contain"
+            style={styles.image}
           />
-          <ViewerButton label="Close" onPress={onClose} />
-          <ViewerButton
-            label="Next"
-            disabled={index === photos.length - 1}
-            onPress={() => onIndexChange(index + 1)}
-          />
-        </View>
-      </View>
+          <Text style={styles.position}>{position}</Text>
+          <View style={styles.controls}>
+            <ViewerButton
+              label="Previous"
+              disabled={index === 0}
+              onPress={() => onIndexChange(index - 1)}
+            />
+            <ViewerButton label="Close" onPress={onClose} />
+            <ViewerButton
+              label="Next"
+              disabled={index === photos.length - 1}
+              onPress={() => onIndexChange(index + 1)}
+            />
+          </View>
+        </Pressable>
+      </Pressable>
     </Modal>
   );
 }
@@ -97,7 +106,14 @@ function ViewerButton({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#000", padding: 12, gap: 12 },
+  screen: {
+    flex: 1,
+    backgroundColor: "#000",
+    padding: 12,
+    alignItems: "center",
+  },
+  // Narrower than wide screens, so there is dark space to click on the sides.
+  content: { flex: 1, width: "100%", maxWidth: 960, gap: 12 },
   image: { flex: 1, width: "100%" },
   position: { color: "#FFFFFF", textAlign: "center", fontSize: 15 },
   controls: { flexDirection: "row", justifyContent: "space-between", gap: 8 },

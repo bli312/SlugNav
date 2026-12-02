@@ -133,3 +133,16 @@ test("on the web, the right and left arrow keys move between photos", async () =
   expect(removeEventListener).toHaveBeenCalledWith("keydown", onKeyDown);
   jest.restoreAllMocks();
 });
+
+test("clicking the dark area around the photo closes the viewer, but clicking the photo doesn't", async () => {
+  const user = userEvent.setup();
+  const onClose = jest.fn();
+  await render(<Viewer start={0} onClose={onClose} />);
+  await user.press(shownPhoto());
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByText("1 of 3")).toBeOnTheScreen();
+
+  await user.press(screen.getByTestId("photo-viewer-backdrop"));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("1 of 3")).not.toBeOnTheScreen();
+});
