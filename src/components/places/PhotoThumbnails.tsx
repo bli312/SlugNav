@@ -1,7 +1,15 @@
 import React from "react";
-import { Image, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import {
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import Button from "../ui/Button";
-import { colors } from "../ui/theme";
+import { colors, typography } from "../ui/theme";
+import { getAnonymousSlug } from "../leaderboard/leaderboard";
 
 import type { PlacePhoto } from "./photos";
 
@@ -9,6 +17,7 @@ type Props = {
   photos: PlacePhoto[];
   placeName: string;
   userId?: string;
+  currentUserName?: string;
   onOpen: (index: number) => void;
   onDelete: (photo: PlacePhoto) => void;
 };
@@ -19,6 +28,7 @@ export default function PhotoThumbnails({
   photos,
   placeName,
   userId,
+  currentUserName,
   onOpen,
   onDelete,
 }: Props) {
@@ -37,6 +47,11 @@ export default function PhotoThumbnails({
               style={styles.image}
             />
           </Pressable>
+          <Text numberOfLines={1} style={styles.authorText}>
+            {photo.userId === userId
+              ? currentUserName || photo.authorName || "You"
+              : photo.authorName || getAnonymousSlug(photo.userId)}
+          </Text>
           {photo.userId === userId && (
             <Button
               title="Delete"
@@ -60,6 +75,10 @@ const styles = StyleSheet.create({
     height: 120,
     borderRadius: 6,
     backgroundColor: colors.border,
+  },
+  authorText: {
+    ...typography.detail,
+    maxWidth: 120,
   },
   deleteButton: { alignSelf: "flex-start" },
 });

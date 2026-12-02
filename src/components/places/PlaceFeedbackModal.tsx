@@ -14,18 +14,27 @@ import { getSupabase } from "@/lib/supabase";
 import { useOptionalAuth } from "@/providers/auth-provider";
 import {
   castVote,
+  commentReportReasons,
   deleteComment,
   deleteVote,
   getPlaceFeedback,
   placeVoteDefinitions,
   postComment,
   reportReasons,
+  submitCommentReport,
   submitReport,
+  type CommentReportReason,
   type PlaceFeedback,
   type ReportReason,
 } from "./feedback";
 import { placeTypes, type Place } from "./places";
 import PlacePhotos from "./PlacePhotos";
+import DisplayNameEditor from "../leaderboard/DisplayNameEditor";
+import {
+  getAnonymousSlug,
+  getContributionPointStatus,
+  getDisplayNamesMap,
+} from "../leaderboard/leaderboard";
 import { PointsToastView, usePointsToast } from "../leaderboard/PointsToast";
 
 interface PlaceFeedbackModalProps {
@@ -55,6 +64,17 @@ export default function PlaceFeedbackModal({
 
   const [commentText, setCommentText] = useState("");
   const [submittingComment, setSubmittingComment] = useState(false);
+  const [displayName, setDisplayName] = useState(
+    userId ? getAnonymousSlug(userId) : "UCSC Student",
+  );
+
+  const [reportingCommentId, setReportingCommentId] = useState<number | null>(
+    null,
+  );
+  const [commentReportReason, setCommentReportReason] =
+    useState<CommentReportReason>("spam");
+  const [commentReportDetails, setCommentReportDetails] = useState("");
+  const [submittingCommentReport, setSubmittingCommentReport] = useState(false);
 
   const [showReportForm, setShowReportForm] = useState(false);
   const [reportReason, setReportReason] = useState<ReportReason>("inaccurate");
@@ -66,16 +86,27 @@ export default function PlaceFeedbackModal({
       setFeedback(null);
       setError(null);
       setShowReportForm(false);
+      setReportingCommentId(null);
       return;
     }
 
     let active = true;
     setLoading(true);
     setError(null);
+    const client = getSupabase();
 
-    getPlaceFeedback(getSupabase(), place.id, userId)
-      .then((data) => {
-        if (active) setFeedback(data);
+    Promise.all([
+      getPlaceFeedback(client, place.id, userId),
+      userId
+        ? getDisplayNamesMap(client, [userId])
+        : Promise.resolve({} as Record<string, string>),
+    ])
+      .then(([data, names]) => {
+        if (!active) return;
+        setFeedback(data);
+        if (userId) {
+          setDisplayName(names[userId] ?? getAnonymousSlug(userId));
+        }
       })
       .catch((err) => {
         if (active) {
@@ -101,14 +132,24 @@ export default function PlaceFeedbackModal({
 
   async function handleToggleLike() {
     if (!place) return;
+    const client = getSupabase();
     try {
       if (isLiked) {
-        await deleteVote(getSupabase(), place.id, "like");
+        await deleteVote(client, place.id, "like");
       } else {
-        await castVote(getSupabase(), place.id, "like", "liked");
-        showPointsToast(5, "Liked this location");
+        await castVote(client, place.id, "like", "liked");
+        const status = await getContributionPointStatus(
+          client,
+          "vote",
+          `${place.id}:like`,
+          5,
+          "Liked this location",
+        );
+        showPointsToast(status.points, status.message, {
+          allowZero: status.allowZero,
+        });
       }
-      const updated = await getPlaceFeedback(getSupabase(), place.id, userId);
+      const updated = await getPlaceFeedback(client, place.id, userId);
       setFeedback(updated);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update like.");
@@ -117,14 +158,24 @@ export default function PlaceFeedbackModal({
 
   async function handleVote(optionKey: string, choiceValue: string) {
     if (!place) return;
+    const client = getSupabase();
     const hadPriorVote = Boolean(feedback?.votes[optionKey]?.userChoice);
     try {
-      await castVote(getSupabase(), place.id, optionKey, choiceValue);
+      await castVote(client, place.id, optionKey, choiceValue);
       if (!hadPriorVote) {
-        showPointsToast(5, `Voted on ${optionKey}`);
+        const status = await getContributionPointStatus(
+          client,
+          "vote",
+          `${place.id}:${optionKey}`,
+          5,
+          `Voted on ${optionKey}`,
+        );
+        showPointsToast(status.points, status.message, {
+          allowZero: status.allowZero,
+        });
       }
       // Refresh feedback to reflect updated counts
-      const updated = await getPlaceFeedback(getSupabase(), place.id, userId);
+      const updated = await getPlaceFeedback(client, place.id, userId);
       setFeedback(updated);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Vote failed.");
@@ -133,23 +184,77 @@ export default function PlaceFeedbackModal({
 
   async function handleAddComment() {
     if (!place || !commentText.trim() || submittingComment) return;
+    const trimmed = commentText.trim();
+    const client = getSupabase();
     setSubmittingComment(true);
     setError(null);
     try {
-      const newComment = await postComment(
-        getSupabase(),
-        place.id,
-        commentText,
-      );
-      showPointsToast(10, "Comment posted");
+      const newComment = await postComment(client, place.id, commentText);
+      if (trimmed.length < 5) {
+        showPointsToast(
+          0,
+          "Comments need at least 5 characters to earn points.",
+          { allowZero: true },
+        );
+      } else {
+        const status = await getContributionPointStatus(
+          client,
+          "comment",
+          String(newComment.id),
+          10,
+          "Comment posted",
+        );
+        showPointsToast(status.points, status.message, {
+          allowZero: status.allowZero,
+        });
+      }
       setCommentText("");
       setFeedback((prev) =>
-        prev ? { ...prev, comments: [newComment, ...prev.comments] } : prev,
+        prev
+          ? {
+              ...prev,
+              comments: [
+                { ...newComment, authorName: displayName },
+                ...prev.comments,
+              ],
+            }
+          : prev,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Comment failed.");
     } finally {
       setSubmittingComment(false);
+    }
+  }
+
+  async function handleSubmitCommentReport(commentId: number) {
+    if (submittingCommentReport) return;
+    setSubmittingCommentReport(true);
+    setError(null);
+    try {
+      await submitCommentReport(
+        getSupabase(),
+        commentId,
+        commentReportReason,
+        commentReportDetails,
+      );
+      setReportingCommentId(null);
+      setCommentReportDetails("");
+      setFeedback((prev) =>
+        prev
+          ? {
+              ...prev,
+              reportedCommentIds: [
+                ...(prev.reportedCommentIds ?? []),
+                commentId,
+              ],
+            }
+          : prev,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Comment report failed.");
+    } finally {
+      setSubmittingCommentReport(false);
     }
   }
 
@@ -205,10 +310,33 @@ export default function PlaceFeedbackModal({
         </View>
       ) : (
         <>
+          {userId && (
+            <View style={styles.nameSection}>
+              <DisplayNameEditor
+                compact
+                userId={userId}
+                displayName={displayName}
+                onUpdated={setDisplayName}
+              />
+            </View>
+          )}
           <PlacePhotos
             place={place}
             userId={userId}
-            onPhotoAdded={() => showPointsToast(20, "Photo added")}
+            currentUserName={displayName}
+            onPhotoAdded={(savedPhoto) => {
+              void getContributionPointStatus(
+                getSupabase(),
+                "photo",
+                String(savedPhoto.id),
+                20,
+                "Photo added",
+              ).then((status) => {
+                showPointsToast(status.points, status.message, {
+                  allowZero: status.allowZero,
+                });
+              });
+            }}
           />
           {/* Like this location */}
           <View style={styles.likeSection}>
@@ -272,24 +400,100 @@ export default function PlaceFeedbackModal({
             </View>
 
             {feedback?.comments.length ? (
-              feedback.comments.map((item) => (
-                <View key={item.id} style={styles.commentCard}>
-                  <View style={styles.commentHeader}>
-                    <Text style={styles.commentAuthor}>
-                      {item.userId === userId ? "You" : "UCSC Student"}
-                    </Text>
-                    {item.userId === userId && (
-                      <Button
-                        title="Delete"
-                        variant="danger"
-                        accessibilityLabel={`Delete comment ${item.id}`}
-                        onPress={() => void handleDeleteComment(item.id)}
-                      />
+              feedback.comments.map((item) => {
+                const isOwn = item.userId === userId;
+                const isCommentReported = Boolean(
+                  feedback.reportedCommentIds?.includes(item.id),
+                );
+                const authorLabel = isOwn
+                  ? `${displayName} (You)`
+                  : item.authorName || getAnonymousSlug(item.userId);
+                return (
+                  <View key={item.id} style={styles.commentCard}>
+                    <View style={styles.commentHeader}>
+                      <Text style={styles.commentAuthor}>{authorLabel}</Text>
+                      {isOwn ? (
+                        <Button
+                          title="Delete"
+                          variant="danger"
+                          accessibilityLabel={`Delete comment ${item.id}`}
+                          onPress={() => void handleDeleteComment(item.id)}
+                        />
+                      ) : isCommentReported ? (
+                        <Text style={typography.detail}>Reported</Text>
+                      ) : (
+                        <Button
+                          title="Report"
+                          variant="quiet"
+                          accessibilityLabel={`Report comment ${item.id}`}
+                          onPress={() => {
+                            setReportingCommentId(item.id);
+                            setCommentReportReason("spam");
+                            setCommentReportDetails("");
+                          }}
+                        />
+                      )}
+                    </View>
+                    {item.parentDeleted && (
+                      <Text style={styles.deletedParentNote}>
+                        The comment this replied to was deleted
+                      </Text>
+                    )}
+                    <Text style={styles.commentContent}>{item.content}</Text>
+                    {reportingCommentId === item.id && (
+                      <View style={styles.commentReportForm}>
+                        <Text style={styles.fieldLabel}>
+                          Report this comment:
+                        </Text>
+                        <View style={styles.reasonsList}>
+                          {Object.entries(commentReportReasons).map(
+                            ([rKey, rLabel]) => (
+                              <Choice
+                                key={rKey}
+                                role="radio"
+                                label={rLabel}
+                                checked={commentReportReason === rKey}
+                                onPress={() =>
+                                  setCommentReportReason(
+                                    rKey as CommentReportReason,
+                                  )
+                                }
+                              />
+                            ),
+                          )}
+                        </View>
+                        <TextInput
+                          accessibilityLabel="Comment report details"
+                          placeholder="Additional details (optional)..."
+                          value={commentReportDetails}
+                          onChangeText={setCommentReportDetails}
+                          style={styles.detailsInput}
+                        />
+                        <View style={styles.reportActions}>
+                          <Button
+                            title={
+                              submittingCommentReport
+                                ? "Submitting…"
+                                : "Submit report"
+                            }
+                            accessibilityLabel={`Submit report for comment ${item.id}`}
+                            disabled={submittingCommentReport}
+                            onPress={() =>
+                              void handleSubmitCommentReport(item.id)
+                            }
+                          />
+                          <Button
+                            title="Cancel"
+                            variant="secondary"
+                            accessibilityLabel={`Cancel report for comment ${item.id}`}
+                            onPress={() => setReportingCommentId(null)}
+                          />
+                        </View>
+                      </View>
                     )}
                   </View>
-                  <Text style={styles.commentContent}>{item.content}</Text>
-                </View>
-              ))
+                );
+              })
             ) : (
               <Text style={styles.emptyText}>No comments yet.</Text>
             )}
@@ -413,4 +617,20 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   reportActions: { flexDirection: "row", gap: 8, justifyContent: "flex-end" },
+  nameSection: {
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  deletedParentNote: {
+    ...typography.detail,
+    fontStyle: "italic",
+    marginBottom: 4,
+  },
+  commentReportForm: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
 });
