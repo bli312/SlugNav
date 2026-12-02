@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   StyleSheet,
@@ -7,15 +7,20 @@ import {
   Image,
   Pressable,
 } from "react-native";
+import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MaterialDesignIcons as Icon } from "@react-native-vector-icons/material-design-icons";
 
+import WalkthroughModal from "@/components/about/WalkthroughModal";
+import Button from "@/components/ui/Button";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth } from "@/providers/auth-provider";
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 export default function LoginScreen() {
   const { signIn, busy, error } = useAuth();
+  const router = useRouter();
+  const [walkthroughOpen, setWalkthroughOpen] = useState(false);
   const configured = isSupabaseConfigured();
   const disabled = busy || !configured;
 
@@ -62,6 +67,18 @@ export default function LoginScreen() {
         <Text style={textStyles.note}>
           Available to only UCSC Google Accounts.
         </Text>
+        <View style={loginStyles.guideRow}>
+          <Button
+            title="About & Instructions"
+            variant="secondary"
+            onPress={() => router.push("/about")}
+          />
+          <Button
+            title="Preview Walkthrough"
+            variant="quiet"
+            onPress={() => setWalkthroughOpen(true)}
+          />
+        </View>
         {error && (
           <Text accessibilityRole="alert" style={textStyles.error}>
             {error}
@@ -99,6 +116,11 @@ export default function LoginScreen() {
           accessible={false}
         />
       </View>
+      <WalkthroughModal
+        visible={walkthroughOpen}
+        authenticated={false}
+        onClose={() => setWalkthroughOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -159,6 +181,12 @@ const loginStyles = StyleSheet.create({
   googleButton: {
     width: 180,
     height: 40,
+  },
+  guideRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
   },
 });
 

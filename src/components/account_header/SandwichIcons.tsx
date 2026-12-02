@@ -13,6 +13,7 @@ interface SandwichIconProps {
   onNavigateFeedbackReports?: () => void;
   onNavigateLeaderboard?: () => void;
   onNavigateSettings?: () => void;
+  onNavigateAbout?: () => void;
 }
 
 export default function SandwichBar({
@@ -24,6 +25,7 @@ export default function SandwichBar({
   onNavigateFeedbackReports,
   onNavigateLeaderboard,
   onNavigateSettings,
+  onNavigateAbout,
 }: SandwichIconProps) {
   return (
     <View style={styles.icons}>
@@ -80,6 +82,20 @@ export default function SandwichBar({
           onPress={() => {
             setOpen(false);
             onNavigateSettings();
+          }}
+        />
+      )}
+      {onNavigateAbout && (
+        <Icon
+          name="information-outline"
+          size={iconStyles.size}
+          color={iconStyles.color}
+          accessible={true}
+          accessibilityRole="button"
+          accessibilityLabel="About"
+          onPress={() => {
+            setOpen(false);
+            onNavigateAbout();
           }}
         />
       )}

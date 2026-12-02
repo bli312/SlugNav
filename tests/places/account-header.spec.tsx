@@ -110,3 +110,28 @@ test("renders Leaderboard button and handles navigation when callback provided",
   // verify menu closes after navigation
   expect(screen.queryByRole("button", { name: "Leaderboard" })).toBeNull();
 });
+
+test("US-4.5-T-1 renders About button and handles navigation when callback provided", async () => {
+  const user = userEvent.setup();
+  const onNavigateAbout = jest.fn();
+
+  await render(
+    <AccountHeader
+      userEmail="student@ucsc.edu"
+      busy={false}
+      onSignOut={jest.fn()}
+      onNavigateClasses={jest.fn()}
+      onNavigateAbout={onNavigateAbout}
+    />,
+  );
+
+  expect(screen.queryByRole("button", { name: "About" })).toBeNull();
+
+  await user.press(screen.getByRole("button", { name: "Toggle Sandwich" }));
+  const aboutButton = screen.getByRole("button", { name: "About" });
+  expect(aboutButton).toBeOnTheScreen();
+
+  await user.press(aboutButton);
+  expect(onNavigateAbout).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("button", { name: "About" })).toBeNull();
+});

@@ -6,6 +6,12 @@ import LoginScreen from "../../src/app/login";
 import { isSupabaseConfigured } from "../../src/lib/supabase";
 import { useAuth } from "../../src/providers/auth-provider";
 
+const mockPush = jest.fn();
+
+jest.mock("expo-router", () => ({
+  useRouter: () => ({ push: mockPush }),
+}));
+
 jest.mock("@/lib/supabase", () => ({
   isSupabaseConfigured: jest.fn(),
 }));
@@ -131,4 +137,17 @@ test.each([
   const { getByRole } = await render(<LoginScreen />);
   fireEvent.press(getByRole("button", { name: "sign in" }));
   expect(mockSignIn).not.toHaveBeenCalled();
+});
+
+test("US-4.5-T-1 opens the About page before signing in", async () => {
+  const { getByRole } = await render(<LoginScreen />);
+  await fireEvent.press(getByRole("button", { name: "About & Instructions" }));
+  expect(mockPush).toHaveBeenCalledWith("/about");
+});
+
+test("US-4.5-T-1 previews the walkthrough before signing in without exposing user comments or likes", async () => {
+  const { getByRole, getByText } = await render(<LoginScreen />);
+  await fireEvent.press(getByRole("button", { name: "Preview Walkthrough" }));
+  expect(getByText("Welcome to SlugNav")).toBeTruthy();
+  expect(getByText(/comments, likes, and photos are hidden/i)).toBeTruthy();
 });
