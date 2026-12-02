@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo } from "react";
 import {
-  Image,
   Modal,
   PanResponder,
   Platform,
@@ -10,6 +9,7 @@ import {
   View,
 } from "react-native";
 
+import PhotoViewerImage from "./PhotoViewerImage";
 import type { PlacePhoto } from "./photos";
 import { keyStep, stepIndex, swipeStep } from "./photoViewerInput";
 
@@ -77,20 +77,11 @@ export default function PhotoViewer({
           style={StyleSheet.absoluteFill}
         />
         <View pointerEvents="box-none" style={styles.content}>
-          <View pointerEvents="box-none" style={styles.image}>
-            <View
-              testID="photo-swipe-area"
-              style={styles.fill}
-              {...swipeHandlers}
-            >
-              <Image
-                accessibilityLabel={`Photo ${position} of ${placeName}`}
-                source={{ uri: photo.url }}
-                resizeMode="contain"
-                style={styles.fill}
-              />
-            </View>
-          </View>
+          <PhotoViewerImage
+            uri={photo.url}
+            label={`Photo ${position} of ${placeName}`}
+            swipeHandlers={swipeHandlers}
+          />
           <Text style={styles.position}>{position}</Text>
           <View style={styles.controls}>
             <ViewerButton
@@ -142,8 +133,6 @@ const styles = StyleSheet.create({
   },
   // Narrower than wide screens, so there is dark space to click on the sides.
   content: { flex: 1, width: "100%", maxWidth: 960, gap: 12 },
-  image: { flex: 1, width: "100%" },
-  fill: { width: "100%", height: "100%" },
   position: { color: "#FFFFFF", textAlign: "center", fontSize: 15 },
   controls: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   button: {
