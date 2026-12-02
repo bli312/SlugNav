@@ -27,8 +27,16 @@ export default function ClassListScreen() {
 }
 
 function ClassesForUser({ userId }: { userId: string }) {
-  const { classes, loading, error, pendingIds, updateClass, addManualClass } =
-    useClasses(userId);
+  const {
+    classes,
+    loading,
+    catalogLoading,
+    loadCatalog,
+    error,
+    pendingIds,
+    updateClass,
+    addManualClass,
+  } = useClasses(userId);
   const [view, setView] = useState<ClassView>("schedule");
   const [layout, setLayout] = useState<"calendar" | "list">("calendar");
   const [showManual, setShowManual] = useState(false);
@@ -57,14 +65,19 @@ function ClassesForUser({ userId }: { userId: string }) {
   }
   const filtered = classes.filter(
     (item) =>
-      (view === "schedule" ? item.saved : item.ownerId === null) &&
+      (view === "schedule"
+        ? item.saved
+        : !catalogLoading && item.ownerId === null) &&
       matchesClass(item, search),
   );
   const header = (
     <View style={styles.header}>
       <ClassListHeader
         view={view}
-        onViewChange={setView}
+        onViewChange={(next) => {
+          setView(next);
+          if (next === "catalog") void loadCatalog();
+        }}
         error={error}
         onAddManual={() => setShowManual(true)}
       />
@@ -85,15 +98,21 @@ function ClassesForUser({ userId }: { userId: string }) {
       )}
     </View>
   );
-  const empty = error ? undefined : (
-    <Text style={styles.empty}>
-      {search.trim()
-        ? "No matching classes."
-        : view === "schedule"
-          ? "No saved classes yet."
-          : "No classes available yet."}
-    </Text>
-  );
+  const empty =
+    view === "catalog" && catalogLoading ? (
+      <ActivityIndicator
+        color={colors.primary}
+        accessibilityLabel="Loading classes"
+      />
+    ) : error ? undefined : (
+      <Text style={styles.empty}>
+        {search.trim()
+          ? "No matching classes."
+          : view === "schedule"
+            ? "No saved classes yet."
+            : "No classes available yet."}
+      </Text>
+    );
   if (view === "schedule" && layout === "calendar") {
     return (
       <ScrollView

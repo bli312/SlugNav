@@ -58,6 +58,7 @@ test("loading classes restores saved status and meeting details from the databas
     assert.equal(url.searchParams.get("order"), "code.asc,id.asc");
     assert.match(url.searchParams.get("select"), /class_meetings\(/);
     assert.match(url.searchParams.get("select"), /user_classes\(user_id\)/);
+    assert.equal(url.searchParams.has("user_classes.user_id"), false);
     if (Number(url.searchParams.get("offset")) > 0) return Response.json([]);
     return Response.json([
       row({
@@ -83,6 +84,31 @@ test("loading classes restores saved status and meeting details from the databas
       endTime: "10:45:00",
     },
   ]);
+});
+
+test("loading a schedule filters by the student's saved associations on every page", async () => {
+  const saved = [
+    row({ user_classes: [{ user_id: "student" }] }),
+    row({ id: 2, owner_id: "student", user_classes: [{ user_id: "student" }] }),
+  ];
+  const client = clientWith(async (input) => {
+    const url = new URL(input);
+    assert.match(
+      url.searchParams.get("select"),
+      /user_classes!inner\(user_id\)/,
+    );
+    assert.equal(url.searchParams.get("user_classes.user_id"), "eq.student");
+    const offset = Number(url.searchParams.get("offset"));
+    return Response.json(saved.slice(offset, offset + 1));
+  });
+  const classes = await getClasses(client, "student");
+  assert.deepEqual(
+    classes.map((item) => [item.id, item.ownerId, item.saved]),
+    [
+      ["1", null, true],
+      ["2", "student", true],
+    ],
+  );
 });
 
 test("loading a large catalog retains saved catalog and manual classes beyond the first page", async () => {

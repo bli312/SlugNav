@@ -115,6 +115,8 @@ full details and **Remove** action. Classes without usable times appear under
 **Time unavailable**, where they can also be removed. Both views share **Search
 classes**. Removing a class removes all its meetings from your schedule; removing
 a manual class deletes its private details.
+My schedule loads only your saved classes; the full catalog loads when you first
+open **Browse classes**.
 
 ### Notifications
 

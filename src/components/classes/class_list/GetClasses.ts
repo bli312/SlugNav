@@ -3,17 +3,22 @@ import type { ManualClassDraft, Class } from "./types.ts";
 import { manualClassInput } from "./manualClass.ts";
 import { toClass, type ClassRow } from "./classData.ts";
 
-export async function getClasses(client: SupabaseClient): Promise<Class[]> {
+export async function getClasses(
+  client: SupabaseClient,
+  savedBy?: string,
+): Promise<Class[]> {
   const classes: Class[] = [];
   const pageSize = 500;
   while (true) {
-    const { data, error } = await client
+    let query = client
       .from("classes")
       .select(
-        "id, owner_id, code, name, instructor_name, location, day_and_time, class_meetings(id, days_of_week, start_time, end_time, location_text), user_classes(user_id)",
+        `id, owner_id, code, name, instructor_name, location, day_and_time, class_meetings(id, days_of_week, start_time, end_time, location_text), user_classes${savedBy ? "!inner" : ""}(user_id)`,
       )
       .order("code")
-      .order("id")
+      .order("id");
+    if (savedBy) query = query.eq("user_classes.user_id", savedBy);
+    const { data, error } = await query
       .range(classes.length, classes.length + pageSize - 1)
       .overrideTypes<ClassRow[], { merge: false }>();
     if (error) throw error;

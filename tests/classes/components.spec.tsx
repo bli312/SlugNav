@@ -84,15 +84,65 @@ test("manual fields start blank and meeting days can be selected and cleared", a
   expect(monday).not.toBeChecked();
 });
 
-test("a failed class load shows an error instead of an empty catalog", async () => {
+test("a failed schedule load shows an error instead of an empty schedule", async () => {
   api.getClasses.mockRejectedValueOnce(new Error("Synthetic load failure"));
-  const user = userEvent.setup();
   await render(<ClassListScreen />);
-  await user.press(screen.getByRole("tab", { name: "Browse classes" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Could not load classes.",
   );
+  expect(screen.queryByText("No saved classes yet.")).not.toBeOnTheScreen();
+});
+
+test("the catalog loads on demand once and preserves schedule edits made while loading", async () => {
+  const saved = { ...catalog, saved: true };
+  let finish!: (classes: Class[]) => void;
+  api.getClasses.mockResolvedValueOnce([saved]).mockImplementationOnce(
+    () =>
+      new Promise<Class[]>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const user = userEvent.setup();
+  await render(<ClassListScreen />);
+  expect(await screen.findByText(saved.title)).toBeOnTheScreen();
+  expect(api.getClasses).toHaveBeenCalledTimes(1);
+  expect(api.getClasses).toHaveBeenLastCalledWith(expect.anything(), "student");
+
+  await user.press(screen.getByRole("tab", { name: "Browse classes" }));
+  expect(screen.getByLabelText("Loading classes")).toBeOnTheScreen();
+  expect(api.getClasses).toHaveBeenLastCalledWith(expect.anything());
+  await user.press(screen.getByRole("tab", { name: "My schedule" }));
+  expect(screen.getByText(saved.title)).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Remove" }));
+  await user.press(screen.getByRole("tab", { name: "Browse classes" }));
+  expect(api.getClasses).toHaveBeenCalledTimes(2);
+  await act(async () => finish([saved]));
+  expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  await user.press(screen.getByRole("tab", { name: "My schedule" }));
+  expect(screen.getByText("No saved classes yet.")).toBeOnTheScreen();
+  await user.press(screen.getByRole("tab", { name: "Browse classes" }));
+  expect(api.getClasses).toHaveBeenCalledTimes(2);
+});
+
+test("a failed catalog load keeps the schedule available and retries when Browse is reopened", async () => {
+  const saved = { ...catalog, saved: true };
+  api.getClasses
+    .mockResolvedValueOnce([saved])
+    .mockRejectedValueOnce(new Error("Synthetic catalog failure"))
+    .mockResolvedValueOnce([saved]);
+  const user = userEvent.setup();
+  await render(<ClassListScreen />);
+  await user.press(screen.getByRole("tab", { name: "Browse classes" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Could not load classes.",
+  );
   expect(screen.queryByText("No classes available yet.")).not.toBeOnTheScreen();
+  await user.press(screen.getByRole("tab", { name: "My schedule" }));
+  expect(screen.getByText(saved.title)).toBeOnTheScreen();
+  await user.press(screen.getByRole("tab", { name: "Browse classes" }));
+  expect(screen.getByRole("button", { name: "Saved" })).toBeDisabled();
+  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
+  expect(api.getClasses).toHaveBeenCalledTimes(3);
 });
 
 test("already-saved classes show a disabled Saved button and cannot send another save", async () => {
