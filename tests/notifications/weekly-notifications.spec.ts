@@ -20,12 +20,18 @@ beforeEach(() => {
   jest.replaceProperty(Platform, "OS", "ios");
   resetDevice();
 });
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
 
 test.each(["ios", "android"])(
   "US-4.2-T-1 AC8: registers future weekly rules and shared display setup on %s",
   async (os) => {
     jest.replaceProperty(Platform, "OS", os);
+    jest.useFakeTimers({ now: new Date("2026-01-09T12:00:00Z") });
+    // The fixture's first reminder is Monday, January 12 at 9:30 AM Pacific.
+    const local = new Date("2026-01-12T17:30:00Z");
     await syncWeeklyReminders(rules());
     expect(pending.size).toBe(3);
     expect(native.scheduleNotificationAsync).toHaveBeenCalledWith(
@@ -36,12 +42,23 @@ test.each(["ios", "android"])(
           body: "CSE 115A starts in 30 minutes.",
           sound: "default",
         }),
-        trigger: expect.objectContaining({
-          type: "weekly",
-          weekday: 2,
-          hour: 9,
-          minute: 30,
-        }),
+        trigger: expect.objectContaining(
+          os === "ios"
+            ? {
+                type: "calendar",
+                timezone: "America/Los_Angeles",
+                repeats: true,
+                weekday: 2,
+                hour: 9,
+                minute: 30,
+              }
+            : {
+                type: "weekly",
+                weekday: local.getDay() + 1,
+                hour: local.getHours(),
+                minute: local.getMinutes(),
+              },
+        ),
       }),
     );
     expect(native.requestPermissionsAsync).not.toHaveBeenCalled();
@@ -64,22 +81,11 @@ test.each(["ios", "android"])(
   },
 );
 
-test.each(["weekly", "calendar"])(
-  "US-4.2-T-1 AC9: rechecking an unchanged native %s rule makes no mutations",
-  async (type) => {
+test.each(["android", "ios"])(
+  "US-4.2-T-1 AC9: rechecking unchanged rules on %s makes no mutations",
+  async (os) => {
+    jest.replaceProperty(Platform, "OS", os);
     await syncWeeklyReminders(rules());
-    if (type === "calendar") {
-      for (const request of pending.values())
-        request.trigger = {
-          type: "calendar",
-          repeats: true,
-          dateComponents: {
-            weekday: request.trigger.weekday,
-            hour: request.trigger.hour,
-            minute: request.trigger.minute,
-          },
-        };
-    }
     native.scheduleNotificationAsync.mockClear();
     native.cancelScheduledNotificationAsync.mockClear();
     await syncWeeklyReminders(rules());
@@ -87,6 +93,18 @@ test.each(["weekly", "calendar"])(
     expect(native.cancelScheduledNotificationAsync).not.toHaveBeenCalled();
   },
 );
+
+test("replaces an existing iOS rule that follows the device time zone", async () => {
+  await syncWeeklyReminders(rules());
+  const old = pending.get(rules()[0].identifier);
+  delete old.trigger.timezone;
+  native.scheduleNotificationAsync.mockClear();
+  await syncWeeklyReminders(rules());
+  expect(native.scheduleNotificationAsync).toHaveBeenCalledTimes(1);
+  expect(pending.get(old.identifier).trigger.timezone).toBe(
+    "America/Los_Angeles",
+  );
+});
 
 test("US-4.2-T-1 AC10: changes and missing rules reconcile while unrelated notifications remain", async () => {
   pending.set("unrelated", {

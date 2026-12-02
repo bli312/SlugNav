@@ -19,6 +19,59 @@ export type WeeklyReminder = {
   body: string;
 };
 export const classReminderPrefix = "slugnav:class:";
+export const campusTimeZone = "America/Los_Angeles";
+
+// Represent Pacific wall-clock fields in UTC so weekday arithmetic is independent
+// of the device's time zone.
+const pacificClock = new Intl.DateTimeFormat("en-US", {
+  timeZone: campusTimeZone,
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  hourCycle: "h23",
+});
+function pacificWallTime(time: number): number {
+  const parts = Object.fromEntries(
+    pacificClock
+      .formatToParts(time)
+      .map(({ type, value }) => [type, Number(value)]),
+  );
+  return Date.UTC(
+    parts.year,
+    parts.month - 1,
+    parts.day,
+    parts.hour,
+    parts.minute,
+  );
+}
+
+// Android weekly triggers take device-local fields. Use the offset at the
+// upcoming occurrence, including when a DST transition happens later this week.
+export function toDeviceWeeklyReminder(
+  reminder: WeeklyReminder,
+  now: Date,
+): WeeklyReminder {
+  const minute = 60_000;
+  const instant = Math.floor(now.getTime() / minute) * minute;
+  const campusNow = pacificWallTime(instant);
+  const target = new Date(campusNow);
+  const daysAhead = (reminder.weekday - 1 - target.getUTCDay() + 7) % 7;
+  target.setUTCDate(target.getUTCDate() + daysAhead);
+  target.setUTCHours(reminder.hour, reminder.minute);
+  if (target.getTime() <= campusNow) target.setUTCDate(target.getUTCDate() + 7);
+  // Start with today's offset, then use the offset at the meeting's reminder.
+  const estimate = target.getTime() + (instant - campusNow);
+  const utcMinusPacific = estimate - pacificWallTime(estimate);
+  const local = new Date(target.getTime() + utcMinusPacific);
+  return {
+    ...reminder,
+    weekday: local.getDay() + 1,
+    hour: local.getHours(),
+    minute: local.getMinutes(),
+  };
+}
 
 export async function getReminderClasses(
   client: SupabaseClient,

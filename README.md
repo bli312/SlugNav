@@ -139,7 +139,7 @@ weekly reminders do not.
 
 Each meeting weekday has one repeating notification. Rules continue through
 breaks until the schedule/settings change or the account signs out on that device.
-Times follow the phone's local time zone, so use Pacific time for UCSC classes.
+Class times are Pacific. On Android, reopen SlugNav after a time zone or daylight saving change to refresh weekly alarms.
 Other devices keep their old rules until their next successful app check. Web
 can edit preferences but does not deliver notifications.
 
