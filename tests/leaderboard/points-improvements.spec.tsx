@@ -33,9 +33,6 @@ jest.mock("../../src/components/leaderboard/leaderboard", () => ({
   getLeaderboard: jest.fn(),
   getUserRank: jest.fn(),
   getUserPointsHistory: jest.fn(),
-  getMyPointAppeals: jest.fn(),
-  submitPointAppeal: jest.fn(),
-  replyToPointAppeal: jest.fn(),
   getContributionPointStatus: jest.fn(),
   getDisplayNamesMap: jest.fn(),
   updateDisplayName: jest.fn(),
@@ -72,7 +69,6 @@ jest.mock("../../src/components/places/moderation", () => ({
   isCurrentUserModerator: jest.fn(),
   getModerationQueue: jest.fn(),
   getModerationHistory: jest.fn(),
-  getAppealHistory: jest.fn(),
   undoModerationAction: jest.fn(),
   addModerator: jest.fn(),
   updateModeratorDisplayName: jest.fn(async (_client, name: string) =>
@@ -86,10 +82,6 @@ jest.mock("../../src/components/places/moderation", () => ({
   moderateDismissCommentReports: jest.fn(),
   moderateRemovePhoto: jest.fn(),
   moderateDismissPhotoReports: jest.fn(),
-  reviewPointAppeal: jest.fn(),
-  replyToPointAppealAsModerator: jest.fn(),
-  closePointAppeal: jest.fn(),
-  reopenPointAppeal: jest.fn(),
   replyToReportAsModerator: jest.fn(),
   closeReportThread: jest.fn(),
   reopenReportThread: jest.fn(),
@@ -159,9 +151,6 @@ beforeEach(() => {
       createdAt: "2026-12-01T00:00:00Z",
     },
   ]);
-  mockLeaderboard.getMyPointAppeals.mockResolvedValue([]);
-  mockLeaderboard.submitPointAppeal.mockResolvedValue(55);
-  mockLeaderboard.replyToPointAppeal.mockResolvedValue(undefined);
   mockLeaderboard.getDisplayNamesMap.mockResolvedValue({
     "user-1": "Sammy Slug",
   });
@@ -305,22 +294,6 @@ beforeEach(() => {
         ],
       },
     ],
-    appeals: [
-      {
-        appealId: 55,
-        pointEntryId: 3,
-        appellantName: "Sammy Slug",
-        penaltyPoints: -25,
-        penaltyDescription: "Removed reported place: waterfountain1 (-50% penalty)",
-        targetType: "place",
-        targetId: 42,
-        appealReason: "It is right beside Baskin Engineering",
-        status: "pending",
-        reviewerReply: null,
-        reviewedByEmail: null,
-        createdAt: "2026-12-01T00:00:00Z",
-      },
-    ],
     moderators: [
       {
         email: "bli312@ucsc.edu",
@@ -357,25 +330,6 @@ beforeEach(() => {
       createdAt: "2026-12-01T00:00:00Z",
     },
   ]);
-  mockModeration.getAppealHistory.mockResolvedValue([
-    {
-      appealId: 77,
-      pointEntryId: 99,
-      appellantName: "Slug 9999",
-      penaltyPoints: -25,
-      penaltyDescription: "Removed reported place: Old Bench",
-      targetType: "place",
-      targetId: 12,
-      appealReason: "It exists",
-      status: "rejected",
-      reviewerReply: "Not there",
-      reviewedByEmail: "bli312@ucsc.edu",
-      closedAt: "2026-12-01T01:00:00Z",
-      closedByEmail: "bli312@ucsc.edu",
-      needsModeratorAttention: false,
-      createdAt: "2026-12-01T00:00:00Z",
-    },
-  ]);
   mockModeration.undoModerationAction.mockResolvedValue(undefined);
   mockModeration.moderateRemovePlace.mockResolvedValue(undefined);
   mockModeration.moderateDismissPlaceReports.mockResolvedValue(undefined);
@@ -383,10 +337,6 @@ beforeEach(() => {
   mockModeration.moderateDismissCommentReports.mockResolvedValue(undefined);
   mockModeration.moderateRemovePhoto.mockResolvedValue(undefined);
   mockModeration.moderateDismissPhotoReports.mockResolvedValue(undefined);
-  mockModeration.reviewPointAppeal.mockResolvedValue(undefined);
-  mockModeration.replyToPointAppealAsModerator.mockResolvedValue(undefined);
-  mockModeration.closePointAppeal.mockResolvedValue(undefined);
-  mockModeration.reopenPointAppeal.mockResolvedValue(undefined);
   mockModeration.replyToReportAsModerator.mockResolvedValue(undefined);
   mockModeration.closeReportThread.mockResolvedValue(undefined);
   mockModeration.reopenReportThread.mockResolvedValue(undefined);
@@ -425,23 +375,8 @@ test("PointsToast shows +0 Points reason when allowZero is true", async () => {
   ).toBeOnTheScreen();
 });
 
-test("US-4.10-T-2 AC1: LeaderboardScreen displays Recent Points Activity with +10, 0, -25, and allows appealing penalties", async () => {
+test("LeaderboardScreen displays Recent Points Activity with +10, 0, and -25 without appeal controls", async () => {
   const user = userEvent.setup();
-  mockLeaderboard.getMyPointAppeals
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([
-      {
-        id: 55,
-        pointEntryId: 3,
-        reason: "Fountain is behind the pillar",
-        status: "approved",
-        reviewerReply: "Confirmed on map!",
-        reviewedByName: "Campus Steward",
-        reviewedAt: "2026-12-01T00:00:00Z",
-        createdAt: "2026-12-01T00:00:00Z",
-      },
-    ]);
-
   await render(<LeaderboardScreen />);
   await user.press(
     await screen.findByRole("button", { name: "View points history" }),
@@ -453,37 +388,9 @@ test("US-4.10-T-2 AC1: LeaderboardScreen displays Recent Points Activity with +1
   expect(
     screen.getByText("Removed reported place: Fake Spot (-50% penalty)"),
   ).toBeOnTheScreen();
-
-  // Submit an appeal on the -25 pts penalty
-  await user.press(screen.getByRole("button", { name: "Appeal penalty 3" }));
-  await user.type(
-    screen.getByLabelText("Appeal reason for 3"),
-    "Fountain is behind the pillar",
-  );
-  await user.press(screen.getByRole("button", { name: "Submit appeal for 3" }));
-  expect(mockLeaderboard.submitPointAppeal).toHaveBeenCalledWith(
-    expect.anything(),
-    3,
-    "Fountain is behind the pillar",
-  );
-  expect(await screen.findByText("Appeal Approved")).toBeOnTheScreen();
   expect(
-    screen.getByText("Reviewer reply: Confirmed on map!"),
-  ).toBeOnTheScreen();
-
-  // User can reply again on the appeal thread
-  await user.type(
-    screen.getByLabelText("Reply to appeal 55"),
-    "Thanks for checking!",
-  );
-  await user.press(
-    screen.getByRole("button", { name: "Send reply to appeal 55" }),
-  );
-  expect(mockLeaderboard.replyToPointAppeal).toHaveBeenCalledWith(
-    expect.anything(),
-    55,
-    "Thanks for checking!",
-  );
+    screen.queryByRole("button", { name: "Appeal penalty 3" }),
+  ).toBeNull();
 });
 
 test("AddPlaceForm shows +0 Points toast when daily place limit is reached", async () => {
@@ -609,13 +516,14 @@ test("US-4.10-T-1 AC1 AC6 AC7 US-4.10-T-2 AC2 AC3 AC4 AC5: FeedbackReportsScreen
   );
 
   // Switch to Moderation tab
-  await user.press(screen.getByRole("tab", { name: "Moderation (5)" }));
+  await user.press(screen.getByRole("tab", { name: "Moderation (4)" }));
   expect(screen.getByText("Your access: Owner (bli312@ucsc.edu)")).toBeOnTheScreen();
   expect(screen.getByText("Reported Places (1)")).toBeOnTheScreen();
   expect(screen.getByText("Reported Comments (1)")).toBeOnTheScreen();
   expect(screen.getByText("Reported Photos (1)")).toBeOnTheScreen();
   expect(screen.getByText("Reporter Follow-ups (1)")).toBeOnTheScreen();
-  expect(screen.getByText("Point Appeals (1)")).toBeOnTheScreen();
+  expect(screen.queryByText(/Point Appeals/)).toBeNull();
+  expect(screen.queryByText(/Appeal History/)).toBeNull();
   expect(screen.getByText("bli312@ucsc.edu (owner)")).toBeOnTheScreen();
 
   // Moderator can set a separate moderator display name without exposing email
@@ -681,19 +589,6 @@ test("US-4.10-T-1 AC1 AC6 AC7 US-4.10-T-2 AC2 AC3 AC4 AC5: FeedbackReportsScreen
     );
   });
 
-  // Review appeal with reply
-  await user.type(
-    screen.getByLabelText("Reply to appeal 55"),
-    "Restored!",
-  );
-  await user.press(screen.getByRole("button", { name: "Approve appeal 55" }));
-  expect(mockModeration.reviewPointAppeal).toHaveBeenCalledWith(
-    expect.anything(),
-    55,
-    "approved",
-    "Restored!",
-  );
-
   await user.press(
     screen.getByRole("button", { name: "Remove reported comment 10" }),
   );
@@ -710,13 +605,7 @@ test("US-4.10-T-1 AC1 AC6 AC7 US-4.10-T-2 AC2 AC3 AC4 AC5: FeedbackReportsScreen
     8,
   );
 
-  // Appeal History & Reopen appeal / Reopen report thread
-  expect(screen.getByText("Appeal History (1)")).toBeOnTheScreen();
-  await user.press(screen.getByRole("button", { name: "Reopen appeal 77" }));
-  expect(mockModeration.reopenPointAppeal).toHaveBeenCalledWith(
-    expect.anything(),
-    77,
-  );
+  // Reopen report thread in Moderation History
   await user.press(
     screen.getByRole("button", { name: "Reopen thread for history 90" }),
   );
@@ -820,46 +709,7 @@ test("US-4.10-T-1 AC3: LeafletMap renders red reportedPinIcon when marker varian
   expect(map.leafletHTML).toContain("Reported by 3 users");
 });
 
-test("US-4.10-T-2: LeaderboardScreen renders older open appeals outside latest 20 entries and allows replying", async () => {
-  const user = userEvent.setup();
-  mockLeaderboard.getMyPointAppeals.mockResolvedValue([
-    {
-      id: 99,
-      pointEntryId: 999,
-      reason: "Old fountain really exists",
-      status: "pending",
-      reviewerReply: "Could you clarify which floor?",
-      reviewedByName: "Campus Steward",
-      reviewedAt: "2026-11-28T00:00:00Z",
-      closedAt: null,
-      penaltyPoints: -25,
-      penaltyDescription: "Removed reported place: Old Fountain",
-      createdAt: "2026-11-28T00:00:00Z",
-    },
-  ]);
-
-  await render(<LeaderboardScreen />);
-  expect(await screen.findByText("Open Appeals (1)")).toBeOnTheScreen();
-  expect(
-    screen.getByText("Removed reported place: Old Fountain"),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByText("Reviewer reply: Could you clarify which floor?"),
-  ).toBeOnTheScreen();
-
-  await user.type(
-    screen.getByLabelText("Reply to appeal 99"),
-    "Second floor near stairs",
-  );
-  await user.press(screen.getByRole("button", { name: "Send reply to appeal 99" }));
-  expect(mockLeaderboard.replyToPointAppeal).toHaveBeenCalledWith(
-    expect.anything(),
-    99,
-    "Second floor near stairs",
-  );
-});
-
-test("US-4.10-T-2: ModerationPanel history targets individual reporter threads independently", async () => {
+test("ModerationPanel history targets individual reporter threads independently", async () => {
   const user = userEvent.setup();
   const onReplyReport = jest.fn(async () => undefined);
   const onCloseReport = jest.fn(async () => undefined);
@@ -872,7 +722,6 @@ test("US-4.10-T-2: ModerationPanel history targets individual reporter threads i
         comments: [],
         photos: [],
         followups: [],
-        appeals: [],
         moderators: [{ email: "dev@ucsc.edu", role: "developer", createdAt: "" }],
       }}
       history={[

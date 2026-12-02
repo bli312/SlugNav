@@ -90,31 +90,11 @@ export interface ReportFollowupItem {
   messages?: ThreadMessage[];
 }
 
-export interface ModerationAppealItem {
-  appealId: number;
-  pointEntryId: number | null;
-  appellantName: string;
-  penaltyPoints: number;
-  penaltyDescription: string;
-  targetType: string;
-  targetId: number | null;
-  appealReason: string;
-  status: string;
-  reviewerReply: string | null;
-  reviewedByEmail: string | null;
-  closedAt?: string | null;
-  closedByEmail?: string | null;
-  needsModeratorAttention?: boolean;
-  messages?: ThreadMessage[];
-  createdAt: string;
-}
-
 export interface ModerationQueueData {
   places: ReportedPlaceModerationItem[];
   comments: ReportedCommentModerationItem[];
   photos: ReportedPhotoModerationItem[];
   followups?: ReportFollowupItem[];
-  appeals?: ModerationAppealItem[];
   moderators: ModeratorEntry[];
 }
 
@@ -156,13 +136,12 @@ export async function isCurrentUserModerator(
 export async function getModerationQueue(
   client: SupabaseClient,
 ): Promise<ModerationQueueData> {
-  const [placesRes, commentsRes, photosRes, followupsRes, appealsRes, modsRes] =
+  const [placesRes, commentsRes, photosRes, followupsRes, modsRes] =
     await Promise.all([
       client.rpc("get_reported_places_for_moderation"),
       client.rpc("get_reported_comments_for_moderation"),
       client.rpc("get_reported_photos_for_moderation"),
       client.rpc("get_report_followups_for_moderation"),
-      client.rpc("get_appeals_for_moderation"),
       client.rpc("list_moderators"),
     ]);
 
@@ -298,62 +277,7 @@ export async function getModerationQueue(
     }
   }
 
-  const appeals: ModerationAppealItem[] =
-    !appealsRes.error && Array.isArray(appealsRes.data)
-      ? (appealsRes.data as Record<string, unknown>[]).map((row) => ({
-          appealId: Number(row.appeal_id),
-          pointEntryId:
-            row.point_entry_id != null ? Number(row.point_entry_id) : null,
-          appellantName: String(row.appellant_name ?? ""),
-          penaltyPoints: Number(row.penalty_points ?? 0),
-          penaltyDescription: String(row.penalty_description ?? ""),
-          targetType: String(row.target_type ?? ""),
-          targetId: row.target_id != null ? Number(row.target_id) : null,
-          appealReason: String(row.appeal_reason ?? ""),
-          status: String(row.status ?? "pending"),
-          reviewerReply: (row.reviewer_reply as string | null) ?? null,
-          reviewedByEmail: (row.reviewed_by_email as string | null) ?? null,
-          closedAt: (row.closed_at as string | null) ?? null,
-          needsModeratorAttention: Boolean(row.needs_moderator_attention),
-          createdAt: String(row.created_at ?? ""),
-        }))
-      : [];
-
-  if (appeals.length > 0 && typeof client?.from === "function") {
-    try {
-      const { data: msgRows } = await client
-        .from("appeal_messages")
-        .select("id, appeal_id, sender_role, sender_label, body, created_at")
-        .in(
-          "appeal_id",
-          appeals.map((a) => a.appealId),
-        )
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true });
-      if (Array.isArray(msgRows)) {
-        const grouped = new Map<number, ThreadMessage[]>();
-        for (const m of msgRows as Record<string, unknown>[]) {
-          const aid = Number(m.appeal_id);
-          const list = grouped.get(aid) ?? [];
-          list.push({
-            id: Number(m.id),
-            senderRole: String(m.sender_role ?? "user"),
-            senderLabel: String(m.sender_label ?? ""),
-            body: String(m.body ?? ""),
-            createdAt: String(m.created_at ?? ""),
-          });
-          grouped.set(aid, list);
-        }
-        for (const a of appeals) {
-          a.messages = grouped.get(a.appealId);
-        }
-      }
-    } catch {
-      // Safe fallback.
-    }
-  }
-
-  return { places, comments, photos, followups, appeals, moderators };
+  return { places, comments, photos, followups, moderators };
 }
 
 export async function getModerationHistory(
@@ -604,45 +528,6 @@ export async function moderateDismissPhotoReports(
   if (error) throw new Error(error.message || "Could not dismiss reports.");
 }
 
-export async function reviewPointAppeal(
-  client: SupabaseClient,
-  appealId: number,
-  decision: "approved" | "rejected",
-  reply?: string,
-): Promise<void> {
-  const trimmed = reply?.trim();
-  const { error } = await client.rpc("review_point_appeal", {
-    p_appeal_id: appealId,
-    p_decision: decision,
-    ...(trimmed ? { p_reply: trimmed } : {}),
-  });
-  if (error) throw new Error(error.message || "Could not review appeal.");
-}
-
-export async function replyToPointAppealAsModerator(
-  client: SupabaseClient,
-  appealId: number,
-  rawBody: string,
-): Promise<void> {
-  const body = rawBody.trim();
-  if (!body) throw new Error("Reply cannot be empty.");
-  const { error } = await client.rpc("reply_to_point_appeal", {
-    p_appeal_id: appealId,
-    p_body: body,
-  });
-  if (error) throw new Error(error.message || "Could not send reply.");
-}
-
-export async function closePointAppeal(
-  client: SupabaseClient,
-  appealId: number,
-): Promise<void> {
-  const { error } = await client.rpc("close_point_appeal", {
-    p_appeal_id: appealId,
-  });
-  if (error) throw new Error(error.message || "Could not close appeal.");
-}
-
 export async function replyToReportAsModerator(
   client: SupabaseClient,
   reportType: "place" | "comment" | "photo",
@@ -657,91 +542,6 @@ export async function replyToReportAsModerator(
     p_body: body,
   });
   if (error) throw new Error(error.message || "Could not send reply.");
-}
-
-export async function getAppealHistory(
-  client: SupabaseClient,
-  scope: "all" | "my" = "all",
-  limit = 50,
-): Promise<ModerationAppealItem[]> {
-  if (typeof client?.rpc !== "function") return [];
-  const { data, error } = await client.rpc(
-    "get_appeal_history_for_moderation",
-    {
-      filter_scope: scope,
-      limit_count: limit,
-    },
-  );
-  if (error || !Array.isArray(data)) {
-    throw new Error(error?.message || "Could not load appeal history.");
-  }
-
-  const appeals: ModerationAppealItem[] = (
-    data as Record<string, unknown>[]
-  ).map((row) => ({
-    appealId: Number(row.appeal_id),
-    pointEntryId:
-      row.point_entry_id != null ? Number(row.point_entry_id) : null,
-    appellantName: String(row.appellant_name ?? ""),
-    penaltyPoints: Number(row.penalty_points ?? 0),
-    penaltyDescription: String(row.penalty_description ?? ""),
-    targetType: String(row.target_type ?? ""),
-    targetId: row.target_id != null ? Number(row.target_id) : null,
-    appealReason: String(row.appeal_reason ?? ""),
-    status: String(row.status ?? "pending"),
-    reviewerReply: (row.reviewer_reply as string | null) ?? null,
-    reviewedByEmail: (row.reviewed_by_email as string | null) ?? null,
-    closedAt: (row.closed_at as string | null) ?? null,
-    closedByEmail: (row.closed_by_email as string | null) ?? null,
-    needsModeratorAttention: Boolean(row.needs_moderator_attention),
-    createdAt: String(row.created_at ?? ""),
-  }));
-
-  if (appeals.length > 0 && typeof client?.from === "function") {
-    try {
-      const { data: msgRows } = await client
-        .from("appeal_messages")
-        .select("id, appeal_id, sender_role, sender_label, body, created_at")
-        .in(
-          "appeal_id",
-          appeals.map((a) => a.appealId),
-        )
-        .order("created_at", { ascending: true })
-        .order("id", { ascending: true });
-      if (Array.isArray(msgRows)) {
-        const grouped = new Map<number, ThreadMessage[]>();
-        for (const m of msgRows as Record<string, unknown>[]) {
-          const aid = Number(m.appeal_id);
-          const list = grouped.get(aid) ?? [];
-          list.push({
-            id: Number(m.id),
-            senderRole: String(m.sender_role ?? "user"),
-            senderLabel: String(m.sender_label ?? ""),
-            body: String(m.body ?? ""),
-            createdAt: String(m.created_at ?? ""),
-          });
-          grouped.set(aid, list);
-        }
-        for (const a of appeals) {
-          a.messages = grouped.get(a.appealId);
-        }
-      }
-    } catch {
-      // Safe fallback.
-    }
-  }
-
-  return appeals;
-}
-
-export async function reopenPointAppeal(
-  client: SupabaseClient,
-  appealId: number,
-): Promise<void> {
-  const { error } = await client.rpc("reopen_point_appeal", {
-    p_appeal_id: appealId,
-  });
-  if (error) throw new Error(error.message || "Could not reopen appeal.");
 }
 
 export async function reopenReportThread(

@@ -7,7 +7,6 @@ import { colors, surfaces, typography } from "../ui/theme";
 import { placeTypes } from "./places";
 import {
   formatThreadSender,
-  type ModerationAppealItem,
   type ModerationHistoryItem,
   type ModerationQueueData,
   type ModerationReportThread,
@@ -18,14 +17,11 @@ type Props = {
   queue: ModerationQueueData;
   history: ModerationHistoryItem[];
   historyScope: "all" | "my";
-  appealHistory?: ModerationAppealItem[];
-  appealHistoryScope?: "all" | "my";
   myRole: ModeratorRole | null;
   myEmail: string | null;
   myDisplayName?: string | null;
   onUpdateModeratorDisplayName?: (name: string) => Promise<void>;
   onHistoryScopeChange: (scope: "all" | "my") => void;
-  onAppealHistoryScopeChange?: (scope: "all" | "my") => void;
   onViewPlaceOnMap?: (placeId: number) => void;
   onRemovePlace: (placeId: number, reply?: string) => Promise<void>;
   onDismissPlace: (placeId: number, reply?: string) => Promise<void>;
@@ -33,14 +29,6 @@ type Props = {
   onDismissComment: (commentId: number, reply?: string) => Promise<void>;
   onRemovePhoto: (photoId: number, reply?: string) => Promise<void>;
   onDismissPhoto: (photoId: number, reply?: string) => Promise<void>;
-  onReviewAppeal?: (
-    appealId: number,
-    decision: "approved" | "rejected",
-    reply?: string,
-  ) => Promise<void>;
-  onReplyAppeal?: (appealId: number, reply: string) => Promise<void>;
-  onCloseAppeal?: (appealId: number) => Promise<void>;
-  onReopenAppeal?: (appealId: number) => Promise<void>;
   onReplyReport?: (
     reportType: "place" | "comment" | "photo",
     reportId: number,
@@ -70,14 +58,11 @@ export default function ModerationPanel({
   queue,
   history,
   historyScope,
-  appealHistory = [],
-  appealHistoryScope = "all",
   myRole,
   myEmail,
   myDisplayName = null,
   onUpdateModeratorDisplayName,
   onHistoryScopeChange,
-  onAppealHistoryScopeChange,
   onViewPlaceOnMap,
   onRemovePlace,
   onDismissPlace,
@@ -85,10 +70,6 @@ export default function ModerationPanel({
   onDismissComment,
   onRemovePhoto,
   onDismissPhoto,
-  onReviewAppeal,
-  onReplyAppeal,
-  onCloseAppeal,
-  onReopenAppeal,
   onReplyReport,
   onCloseReport,
   onReopenReport,
@@ -108,10 +89,6 @@ export default function ModerationPanel({
   const [modNameError, setModNameError] = useState<string | null>(null);
   const [modNameSaved, setModNameSaved] = useState<string | null>(null);
   const [reportReplies, setReportReplies] = useState<Record<string, string>>({});
-  const [appealReplies, setAppealReplies] = useState<Record<number, string>>({});
-  const [appealHistReplies, setAppealHistReplies] = useState<
-    Record<number, string>
-  >({});
   const [followupReplies, setFollowupReplies] = useState<Record<string, string>>(
     {},
   );
@@ -119,7 +96,6 @@ export default function ModerationPanel({
     {},
   );
 
-  const appeals = queue.appeals ?? [];
   const followups = queue.followups ?? [];
 
   function setReportReply(key: string, text: string) {
@@ -510,254 +486,6 @@ export default function ModerationPanel({
                     }
                   />
                 </View>
-              </View>
-            );
-          })
-        )}
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionHeader}>
-          Point Appeals ({appeals.length})
-        </Text>
-        {appeals.length === 0 ? (
-          <EmptyState
-            title="No pending appeals"
-            description="Appeals from contributors explaining why their removed item is valid will appear here."
-          />
-        ) : (
-          appeals.map((appeal) => {
-            const replyVal = appealReplies[appeal.appealId]?.trim() || undefined;
-            const threadMessages =
-              appeal.messages && appeal.messages.length > 0
-                ? appeal.messages
-                : [
-                    {
-                      id: 0,
-                      senderRole: "user",
-                      senderLabel: appeal.appellantName,
-                      body: appeal.appealReason,
-                      createdAt: appeal.createdAt,
-                    },
-                  ];
-            return (
-              <View key={appeal.appealId} style={styles.card}>
-                <View style={styles.placeLinkHeader}>
-                  <Text style={typography.title}>
-                    {appeal.appellantName} ({appeal.penaltyPoints} pts) ·{" "}
-                    {appeal.status}
-                  </Text>
-                  {appeal.targetType === "place" &&
-                    appeal.targetId != null &&
-                    onViewPlaceOnMap && (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`View appealed place ${appeal.targetId} on map`}
-                        onPress={() => onViewPlaceOnMap(appeal.targetId!)}
-                      >
-                        <Text style={styles.mapLinkText}>View on map →</Text>
-                      </Pressable>
-                    )}
-                </View>
-                <Text style={typography.detail}>
-                  {appeal.penaltyDescription}
-                </Text>
-                {threadMessages.map((msg) => (
-                  <Text key={msg.id} style={typography.body}>
-                    {formatThreadSender(msg.senderLabel, msg.senderRole)}:{" "}
-                    {msg.body}
-                  </Text>
-                ))}
-                <TextInput
-                  accessibilityLabel={`Reply to appeal ${appeal.appealId}`}
-                  placeholder="Reply to contributor..."
-                  placeholderTextColor={colors.muted}
-                  style={surfaces.input}
-                  value={appealReplies[appeal.appealId] ?? ""}
-                  onChangeText={(text) =>
-                    setAppealReplies((prev) => ({
-                      ...prev,
-                      [appeal.appealId]: text,
-                    }))
-                  }
-                />
-                <View style={styles.actions}>
-                  {appeal.status === "pending" ? (
-                    <>
-                      <Button
-                        title="Approve & restore"
-                        accessibilityLabel={`Approve appeal ${appeal.appealId}`}
-                        onPress={() =>
-                          void onReviewAppeal?.(
-                            appeal.appealId,
-                            "approved",
-                            replyVal,
-                          )
-                        }
-                      />
-                      <Button
-                        title="Reject"
-                        variant="danger"
-                        accessibilityLabel={`Reject appeal ${appeal.appealId}`}
-                        onPress={() =>
-                          void onReviewAppeal?.(
-                            appeal.appealId,
-                            "rejected",
-                            replyVal,
-                          )
-                        }
-                      />
-                    </>
-                  ) : (
-                    <>
-                      <Button
-                        title="Send reply"
-                        accessibilityLabel={`Send reply to appeal ${appeal.appealId}`}
-                        disabled={!replyVal}
-                        onPress={() => {
-                          if (!replyVal) return;
-                          void onReplyAppeal?.(appeal.appealId, replyVal).then(
-                            () =>
-                              setAppealReplies((prev) => ({
-                                ...prev,
-                                [appeal.appealId]: "",
-                              })),
-                          );
-                        }}
-                      />
-                      <Button
-                        title="Close appeal"
-                        variant="secondary"
-                        accessibilityLabel={`Close appeal ${appeal.appealId}`}
-                        onPress={() => void onCloseAppeal?.(appeal.appealId)}
-                      />
-                    </>
-                  )}
-                </View>
-              </View>
-            );
-          })
-        )}
-      </View>
-
-      <View style={styles.section}>
-        <View style={styles.historyHeaderRow}>
-          <Text style={styles.sectionHeader}>
-            Appeal History ({appealHistory.length})
-          </Text>
-          {onAppealHistoryScopeChange && (
-            <View style={styles.scopeButtons}>
-              <Button
-                title="All"
-                variant={appealHistoryScope === "all" ? "primary" : "secondary"}
-                accessibilityLabel="Show all appeal history"
-                onPress={() => onAppealHistoryScopeChange("all")}
-              />
-              <Button
-                title="My"
-                variant={appealHistoryScope === "my" ? "primary" : "secondary"}
-                accessibilityLabel="Show my appeal history"
-                onPress={() => onAppealHistoryScopeChange("my")}
-              />
-            </View>
-          )}
-        </View>
-        {appealHistory.length === 0 ? (
-          <EmptyState
-            title="No appeal history"
-            description="Reviewed or closed point appeals will appear here."
-          />
-        ) : (
-          appealHistory.map((appeal) => {
-            const hReply = appealHistReplies[appeal.appealId] ?? "";
-            const threadMessages =
-              appeal.messages && appeal.messages.length > 0
-                ? appeal.messages
-                : [
-                    {
-                      id: 0,
-                      senderRole: "user",
-                      senderLabel: appeal.appellantName,
-                      body: appeal.appealReason,
-                      createdAt: appeal.createdAt,
-                    },
-                  ];
-            return (
-              <View key={appeal.appealId} style={styles.card}>
-                <Text style={typography.title}>
-                  {appeal.appellantName} ({appeal.penaltyPoints} pts) ·{" "}
-                  {appeal.status}
-                  {appeal.closedAt ? " (Closed)" : ""}
-                </Text>
-                <Text style={typography.detail}>
-                  Reviewed by: {appeal.reviewedByEmail ?? "moderator"} ·{" "}
-                  {new Date(appeal.createdAt).toLocaleDateString()}
-                </Text>
-                {threadMessages.map((msg) => (
-                  <Text key={msg.id} style={typography.detail}>
-                    {formatThreadSender(msg.senderLabel, msg.senderRole)}:{" "}
-                    {msg.body}
-                  </Text>
-                ))}
-                {appeal.closedAt ? (
-                  appeal.status === "resolved" ? (
-                    <Text style={typography.detail}>
-                      Resolved when moderation action was undone.
-                    </Text>
-                  ) : (
-                    <View style={styles.actions}>
-                      <Text style={typography.detail}>
-                        Closed by {appeal.closedByEmail ?? "moderator"}.
-                      </Text>
-                      <Button
-                        title="Reopen appeal"
-                        variant="secondary"
-                        accessibilityLabel={`Reopen appeal ${appeal.appealId}`}
-                        onPress={() => void onReopenAppeal?.(appeal.appealId)}
-                      />
-                    </View>
-                  )
-                ) : (
-                  <View style={styles.addModForm}>
-                    <TextInput
-                      accessibilityLabel={`Append reply for appeal ${appeal.appealId}`}
-                      placeholder="Append reply to contributor..."
-                      placeholderTextColor={colors.muted}
-                      style={surfaces.input}
-                      value={hReply}
-                      onChangeText={(text) =>
-                        setAppealHistReplies((prev) => ({
-                          ...prev,
-                          [appeal.appealId]: text,
-                        }))
-                      }
-                    />
-                    <View style={styles.actions}>
-                      <Button
-                        title="Send reply"
-                        accessibilityLabel={`Send history reply for appeal ${appeal.appealId}`}
-                        disabled={!hReply.trim()}
-                        onPress={() => {
-                          void onReplyAppeal?.(
-                            appeal.appealId,
-                            hReply.trim(),
-                          ).then(() =>
-                            setAppealHistReplies((prev) => ({
-                              ...prev,
-                              [appeal.appealId]: "",
-                            })),
-                          );
-                        }}
-                      />
-                      <Button
-                        title="Close appeal"
-                        variant="secondary"
-                        accessibilityLabel={`Close history appeal ${appeal.appealId}`}
-                        onPress={() => void onCloseAppeal?.(appeal.appealId)}
-                      />
-                    </View>
-                  </View>
-                )}
               </View>
             );
           })

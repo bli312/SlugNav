@@ -5,7 +5,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import Button from "../ui/Button";
@@ -14,21 +13,15 @@ import EmptyState from "../ui/EmptyState";
 import { colors, surfaces, typography } from "../ui/theme";
 import { getSupabase } from "@/lib/supabase";
 import { useOptionalAuth } from "@/providers/auth-provider";
-import { formatThreadSender } from "../places/moderation";
 import DisplayNameEditor from "./DisplayNameEditor";
 import {
   formatPoints,
   formatSignedPoints,
   getLeaderboard,
-  getMyPointAppeals,
   getUserPointsHistory,
   getUserRank,
-  replyToPointAppeal,
-  submitPointAppeal,
   type LeaderboardEntry,
-  type PointAppeal,
   type PointsHistoryEntry,
-  type ThreadMessage,
   type UserRankSummary,
 } from "./leaderboard";
 
@@ -39,18 +32,7 @@ export default function LeaderboardScreen() {
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [userRank, setUserRank] = useState<UserRankSummary | null>(null);
   const [pointsHistory, setPointsHistory] = useState<PointsHistoryEntry[]>([]);
-  const [appeals, setAppeals] = useState<PointAppeal[]>([]);
   const [showHistory, setShowHistory] = useState(false);
-  const [appealingEntryId, setAppealingEntryId] = useState<number | null>(null);
-  const [appealText, setAppealText] = useState("");
-  const [submittingAppeal, setSubmittingAppeal] = useState(false);
-  const [appealError, setAppealError] = useState<string | null>(null);
-  const [appealReplyInputs, setAppealReplyInputs] = useState<
-    Record<number, string>
-  >({});
-  const [sendingAppealReplyId, setSendingAppealReplyId] = useState<
-    number | null
-  >(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,7 +41,7 @@ export default function LeaderboardScreen() {
     setError(null);
     try {
       const client = getSupabase();
-      const [boardData, rankData, historyData, appealsData] = await Promise.all([
+      const [boardData, rankData, historyData] = await Promise.all([
         getLeaderboard(client),
         currentUserId
           ? getUserRank(client, currentUserId)
@@ -67,14 +49,10 @@ export default function LeaderboardScreen() {
         currentUserId
           ? getUserPointsHistory(client, currentUserId, 20).catch(() => [])
           : Promise.resolve([]),
-        currentUserId && typeof getMyPointAppeals === "function"
-          ? getMyPointAppeals(client).catch(() => [])
-          : Promise.resolve([]),
       ]);
       setLeaderboard(boardData);
       setUserRank(rankData);
       setPointsHistory(historyData);
-      setAppeals(appealsData);
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not load leaderboard.",
@@ -83,147 +61,6 @@ export default function LeaderboardScreen() {
       setLoading(false);
     }
   }, [currentUserId]);
-
-  async function handleSubmitAppeal(pointEntryId: number) {
-    if (submittingAppeal) return;
-    setAppealError(null);
-    setSubmittingAppeal(true);
-    try {
-      const client = getSupabase();
-      await submitPointAppeal(client, pointEntryId, appealText);
-      const updatedAppeals =
-        typeof getMyPointAppeals === "function"
-          ? await getMyPointAppeals(client)
-          : [];
-      setAppeals(updatedAppeals);
-      setAppealingEntryId(null);
-      setAppealText("");
-    } catch (err) {
-      setAppealError(
-        err instanceof Error ? err.message : "Could not submit appeal.",
-      );
-    } finally {
-      setSubmittingAppeal(false);
-    }
-  }
-
-  async function handleSendAppealReply(appealId: number) {
-    const text = appealReplyInputs[appealId] ?? "";
-    if (!text.trim() || sendingAppealReplyId === appealId) return;
-    setAppealError(null);
-    setSendingAppealReplyId(appealId);
-    try {
-      const client = getSupabase();
-      await replyToPointAppeal(client, appealId, text);
-      const updatedAppeals =
-        typeof getMyPointAppeals === "function"
-          ? await getMyPointAppeals(client)
-          : [];
-      setAppeals(updatedAppeals);
-      setAppealReplyInputs((prev) => ({ ...prev, [appealId]: "" }));
-    } catch (err) {
-      setAppealError(
-        err instanceof Error ? err.message : "Could not send reply.",
-      );
-    } finally {
-      setSendingAppealReplyId(null);
-    }
-  }
-
-  function renderAppealMessages(appeal: PointAppeal): ThreadMessage[] {
-    if (appeal.messages && appeal.messages.length > 0) {
-      return appeal.messages;
-    }
-    const items: ThreadMessage[] = [
-      {
-        id: 0,
-        senderRole: "user",
-        senderLabel: "Your appeal",
-        body: appeal.reason,
-        createdAt: appeal.createdAt,
-      },
-    ];
-    if (appeal.reviewerReply) {
-      items.push({
-        id: -1,
-        senderRole: "reviewer",
-        senderLabel: "Reviewer reply",
-        body: appeal.reviewerReply,
-        createdAt: appeal.reviewedAt ?? appeal.createdAt,
-      });
-    }
-    return items;
-  }
-
-  function formatAppealStatusLabel(status: PointAppeal["status"]): string {
-    switch (status) {
-      case "approved":
-        return "Appeal Approved";
-      case "rejected":
-        return "Appeal Rejected";
-      case "resolved":
-        return "Appeal Resolved";
-      default:
-        return "Appeal Under Review";
-    }
-  }
-
-  function renderAppealBox(appeal: PointAppeal) {
-    return (
-      <View style={styles.appealStatusBox}>
-        <Text style={styles.appealStatusText}>
-          {formatAppealStatusLabel(appeal.status)}
-          {appeal.closedAt ? " (Closed)" : ""}
-        </Text>
-        {renderAppealMessages(appeal).map((msg) => (
-          <Text
-            key={msg.id}
-            style={
-              msg.senderRole === "user"
-                ? typography.detail
-                : styles.appealReplyText
-            }
-          >
-            {msg.senderRole === "user"
-              ? `Your appeal: ${msg.body}`
-              : msg.senderLabel === "Reviewer reply"
-                ? `Reviewer reply: ${msg.body}`
-                : `${formatThreadSender(msg.senderLabel, msg.senderRole)}: ${msg.body}`}
-          </Text>
-        ))}
-        {appeal.closedAt ? (
-          <Text style={styles.historyDate}>This appeal has been closed.</Text>
-        ) : (
-          <View style={styles.appealForm}>
-            <TextInput
-              accessibilityLabel={`Reply to appeal ${appeal.id}`}
-              placeholder="Reply to reviewer..."
-              placeholderTextColor={colors.muted}
-              value={appealReplyInputs[appeal.id] ?? ""}
-              onChangeText={(val) =>
-                setAppealReplyInputs((prev) => ({
-                  ...prev,
-                  [appeal.id]: val,
-                }))
-              }
-              style={surfaces.input}
-            />
-            <Button
-              title={
-                sendingAppealReplyId === appeal.id ? "Sending…" : "Send reply"
-              }
-              accessibilityLabel={`Send reply to appeal ${appeal.id}`}
-              disabled={
-                !(appealReplyInputs[appeal.id] ?? "").trim() ||
-                sendingAppealReplyId === appeal.id
-              }
-              onPress={() => void handleSendAppealReply(appeal.id)}
-            />
-          </View>
-        )}
-      </View>
-    );
-  }
 
   useEffect(() => {
     void loadData();
@@ -301,196 +138,55 @@ export default function LeaderboardScreen() {
             displayName={userRank.displayName}
             onUpdated={handleNameUpdated}
           />
-          {(() => {
-            const visibleHistoryIds = new Set(pointsHistory.map((item) => item.id));
-            const olderAppeals = appeals.filter(
-              (a) => a.pointEntryId == null || !visibleHistoryIds.has(a.pointEntryId),
-            );
-            const olderOpenAppeals = olderAppeals.filter((a) => !a.closedAt);
-            const olderClosedAppeals = olderAppeals.filter((a) =>
-              Boolean(a.closedAt),
-            );
-            return (
-              <>
-                {olderOpenAppeals.length > 0 && (
-                  <View style={styles.historySection}>
-                    <Text style={styles.historyHeader}>
-                      Open Appeals ({olderOpenAppeals.length})
-                    </Text>
-                    {olderOpenAppeals.map((appeal) => (
-                      <View key={appeal.id} style={styles.historyRow}>
-                        {appeal.penaltyPoints != null && (
-                          <Text
-                            style={[styles.historyPoints, styles.historyNegative]}
-                          >
-                            {formatSignedPoints(appeal.penaltyPoints)}
+          <Button
+            title={showHistory ? "Hide points history" : "Points history"}
+            variant="quiet"
+            accessibilityLabel={
+              showHistory ? "Hide points history" : "View points history"
+            }
+            onPress={() => setShowHistory((prev) => !prev)}
+          />
+          {showHistory && (
+            <View style={styles.historySection}>
+              <Text style={styles.historyHeader}>Recent Points Activity</Text>
+              {pointsHistory.length === 0 ? (
+                <Text style={typography.detail}>No points activity yet.</Text>
+              ) : (
+                <ScrollView
+                  nestedScrollEnabled
+                  style={styles.historyScroll}
+                  contentContainerStyle={styles.historyScrollContent}
+                >
+                  {pointsHistory.map((item) => (
+                    <View key={item.id} style={styles.historyRow}>
+                      <Text
+                        style={[
+                          styles.historyPoints,
+                          item.points < 0
+                            ? styles.historyNegative
+                            : item.points === 0
+                              ? styles.historyZero
+                              : styles.historyPositive,
+                        ]}
+                      >
+                        {formatSignedPoints(item.points)}
+                      </Text>
+                      <View style={styles.historyDetails}>
+                        <Text style={typography.detail}>
+                          {item.description}
+                        </Text>
+                        {Boolean(item.createdAt) && (
+                          <Text style={styles.historyDate}>
+                            {new Date(item.createdAt).toLocaleDateString()}
                           </Text>
                         )}
-                        <View style={styles.historyDetails}>
-                          {Boolean(appeal.penaltyDescription) && (
-                            <Text style={typography.detail}>
-                              {appeal.penaltyDescription}
-                            </Text>
-                          )}
-                          {renderAppealBox(appeal)}
-                        </View>
                       </View>
-                    ))}
-                  </View>
-                )}
-                <Button
-                  title={showHistory ? "Hide points history" : "Points history"}
-                  variant="quiet"
-                  accessibilityLabel={
-                    showHistory ? "Hide points history" : "View points history"
-                  }
-                  onPress={() => setShowHistory((prev) => !prev)}
-                />
-                {showHistory && (
-                  <View style={styles.historySection}>
-                    <Text style={styles.historyHeader}>
-                      Recent Points Activity
-                    </Text>
-                    {pointsHistory.length === 0 ? (
-                      <Text style={typography.detail}>
-                        No points activity yet.
-                      </Text>
-                    ) : (
-                      <ScrollView
-                        nestedScrollEnabled
-                        style={styles.historyScroll}
-                        contentContainerStyle={styles.historyScrollContent}
-                      >
-                        {pointsHistory.map((item) => {
-                          const appeal = appeals.find(
-                            (a) => a.pointEntryId === item.id,
-                          );
-                          const isPenalty = item.points < 0;
-                          return (
-                            <View key={item.id} style={styles.historyRow}>
-                              <Text
-                                style={[
-                                  styles.historyPoints,
-                                  item.points < 0
-                                    ? styles.historyNegative
-                                    : item.points === 0
-                                      ? styles.historyZero
-                                      : styles.historyPositive,
-                                ]}
-                              >
-                                {formatSignedPoints(item.points)}
-                              </Text>
-                              <View style={styles.historyDetails}>
-                                <Text style={typography.detail}>
-                                  {item.description}
-                                </Text>
-                                {Boolean(item.createdAt) && (
-                                  <Text style={styles.historyDate}>
-                                    {new Date(
-                                      item.createdAt,
-                                    ).toLocaleDateString()}
-                                  </Text>
-                                )}
-                                {appeal && renderAppealBox(appeal)}
-                                {isPenalty &&
-                                  !appeal &&
-                                  (appealingEntryId === item.id ? (
-                                    <View style={styles.appealForm}>
-                                      <TextInput
-                                        accessibilityLabel={`Appeal reason for ${item.id}`}
-                                        placeholder="Explain why this place or post is real..."
-                                        placeholderTextColor={colors.muted}
-                                        value={appealText}
-                                        onChangeText={setAppealText}
-                                        multiline
-                                        style={surfaces.input}
-                                      />
-                                      {appealError && (
-                                        <Text
-                                          accessibilityRole="alert"
-                                          style={styles.errorText}
-                                        >
-                                          {appealError}
-                                        </Text>
-                                      )}
-                                      <View style={styles.appealActions}>
-                                        <Button
-                                          title={
-                                            submittingAppeal
-                                              ? "Submitting…"
-                                              : "Submit appeal"
-                                          }
-                                          accessibilityLabel={`Submit appeal for ${item.id}`}
-                                          disabled={
-                                            !appealText.trim() || submittingAppeal
-                                          }
-                                          onPress={() =>
-                                            void handleSubmitAppeal(item.id)
-                                          }
-                                        />
-                                        <Button
-                                          title="Cancel"
-                                          variant="secondary"
-                                          onPress={() => {
-                                            setAppealingEntryId(null);
-                                            setAppealText("");
-                                            setAppealError(null);
-                                          }}
-                                        />
-                                      </View>
-                                    </View>
-                                  ) : (
-                                    <Button
-                                      title="Appeal"
-                                      variant="quiet"
-                                      accessibilityLabel={`Appeal penalty ${item.id}`}
-                                      onPress={() => {
-                                        setAppealingEntryId(item.id);
-                                        setAppealText("");
-                                        setAppealError(null);
-                                      }}
-                                    />
-                                  ))}
-                              </View>
-                            </View>
-                          );
-                        })}
-                      </ScrollView>
-                    )}
-                    {olderClosedAppeals.length > 0 && (
-                      <>
-                        <Text style={styles.historyHeader}>
-                          Earlier Appeals ({olderClosedAppeals.length})
-                        </Text>
-                        {olderClosedAppeals.map((appeal) => (
-                          <View key={appeal.id} style={styles.historyRow}>
-                            {appeal.penaltyPoints != null && (
-                              <Text
-                                style={[
-                                  styles.historyPoints,
-                                  styles.historyNegative,
-                                ]}
-                              >
-                                {formatSignedPoints(appeal.penaltyPoints)}
-                              </Text>
-                            )}
-                            <View style={styles.historyDetails}>
-                              {Boolean(appeal.penaltyDescription) && (
-                                <Text style={typography.detail}>
-                                  {appeal.penaltyDescription}
-                                </Text>
-                              )}
-                              {renderAppealBox(appeal)}
-                            </View>
-                          </View>
-                        ))}
-                      </>
-                    )}
-                  </View>
-                )}
-              </>
-            );
-          })()}
+                    </View>
+                  ))}
+                </ScrollView>
+              )}
+            </View>
+          )}
         </View>
       )}
 
@@ -725,29 +421,5 @@ const styles = StyleSheet.create({
   historyDate: {
     ...typography.detail,
     fontSize: 12,
-  },
-  appealStatusBox: {
-    backgroundColor: colors.background,
-    borderRadius: 6,
-    padding: 8,
-    gap: 2,
-  },
-  appealStatusText: {
-    ...typography.detail,
-    fontWeight: "700",
-    color: colors.primary,
-  },
-  appealReplyText: {
-    ...typography.detail,
-    color: colors.text,
-    fontWeight: "600",
-  },
-  appealForm: {
-    gap: 6,
-    marginTop: 4,
-  },
-  appealActions: {
-    flexDirection: "row",
-    gap: 8,
   },
 });
