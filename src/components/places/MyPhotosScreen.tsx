@@ -10,6 +10,8 @@ import {
 } from "react-native";
 
 import { getSupabase } from "@/lib/supabase";
+import EmptyState from "../ui/EmptyState";
+import { colors, typography } from "../ui/theme";
 import { deletePlacePhoto, getMyPhotos, type MyPhoto } from "./photos";
 import PhotoViewer from "./PhotoViewer";
 
@@ -56,7 +58,7 @@ export default function MyPhotosScreen() {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator color="#174B35" />
+        <ActivityIndicator color={colors.primary} />
         <Text style={styles.message}>Loading your photos…</Text>
       </View>
     );
@@ -88,9 +90,10 @@ export default function MyPhotosScreen() {
           />
         )}
         ListEmptyComponent={
-          <Text style={styles.message}>
-            You haven&apos;t added any photos yet.
-          </Text>
+          <EmptyState
+            title="You haven't added any photos yet."
+            description="Photos you add to a place's Feedback & Votes will appear here."
+          />
         }
       />
       <PhotoViewer
@@ -151,25 +154,26 @@ function formatAddedDate(createdAt: string): string {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#F6F8F5" },
+  container: { flex: 1, backgroundColor: colors.background },
   centered: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
   row: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
     padding: 12,
+    backgroundColor: colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: "#D7DFD8",
+    borderBottomColor: colors.border,
   },
   thumbnail: {
     width: 72,
     height: 72,
     borderRadius: 6,
-    backgroundColor: "#E4E9E5",
+    backgroundColor: colors.secondary,
   },
   details: { flex: 1, gap: 2 },
-  placeName: { fontSize: 15, fontWeight: "600", color: "#1D2E24" },
-  message: { color: "#526259", padding: 12 },
-  error: { color: "#A12828", padding: 12 },
-  deleteText: { color: "#A12828", fontSize: 13 },
+  placeName: typography.title,
+  message: { ...typography.detail, padding: 12 },
+  error: { ...typography.body, color: colors.error, padding: 12 },
+  deleteText: { ...typography.detail, color: colors.error },
 });
