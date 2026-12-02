@@ -61,6 +61,7 @@ beforeEach(() => {
       id: "1",
       placeId: null,
       ownerId: null,
+      term: 2268,
       courseCode: "TEST 101",
       title: "Field Studies",
       instructor: null,
@@ -93,7 +94,11 @@ test("home search uses database results, filters categories and opens the select
     "TEST 101",
   );
   expect(screen.getByText("TEST 101 · Field Studies")).toBeOnTheScreen();
-  expect(screen.getByText("Sample Room · Mon · 09:00–10:00")).toBeOnTheScreen();
+  expect(
+    screen.getByText("Fall 2026\nSample Room · Mon · 09:00–10:00", {
+      exact: false,
+    }),
+  ).toBeOnTheScreen();
   expect(screen.getByText("Map location unavailable")).toBeOnTheScreen();
   await user.clear(screen.getByLabelText("Search classes and places"));
   await user.type(
@@ -165,6 +170,7 @@ test("a class with a building fallback opens that building on the map and in fee
       id: "1",
       placeId: building.id,
       ownerId: null,
+      term: 2268,
       courseCode: "TEST 101",
       title: "Field Studies",
       instructor: null,

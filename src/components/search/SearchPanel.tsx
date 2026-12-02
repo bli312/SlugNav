@@ -46,6 +46,7 @@ export default function SearchPanel({
     filters.places,
     query,
     filters.categories,
+    filters.term,
   )
     .filter((result) => !filters.nearMe || result.place)
     .map((result) => ({
@@ -68,10 +69,10 @@ export default function SearchPanel({
           onFocus={onFocus}
         />
         <SearchFilters
-          selected={filters.categories}
-          onChange={filters.setCategories}
-          nearMe={filters.nearMe}
-          onNearMeChange={filters.setNearMe}
+          classes={classes}
+          term={filters.term}
+          onTermChange={filters.setTerm}
+          placeFilters={filters}
         >
           {children}
         </SearchFilters>

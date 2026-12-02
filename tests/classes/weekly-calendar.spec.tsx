@@ -41,6 +41,7 @@ const course = (id = 1, changes: Partial<ClassRow> = {}) =>
   toClass({
     id,
     owner_id: null,
+    term: 2268,
     code: `TEST ${id}`,
     name: `Sample class ${id}`,
     instructor_name: "Sample Instructor",

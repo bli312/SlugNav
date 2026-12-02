@@ -108,6 +108,10 @@ Keep JWT verification enabled. Keep the dashboard code in sync with this reposit
 
 ### Weekly schedule
 
+**Filters → Class term** filters class browsing, schedules, and map/route search.
+Manual classes remain visible. Update `CURRENT_TERM` in
+`src/components/classes/class_list/classData.ts` each quarter (currently Fall 2026).
+
 Open **My schedule** in Classes to see saved classes in **Calendar view** or
 **List view**. The calendar shows Monday–Sunday in Pacific time, starting with
 8 AM–8 PM and expanding for earlier or later meetings. Tap a meeting for its

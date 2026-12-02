@@ -91,6 +91,7 @@ beforeEach(() => {
       id: "1",
       placeId: null,
       ownerId: null,
+      term: 2268,
       courseCode: "CSE 101",
       title: "Sample Course",
       instructor: null,
@@ -140,6 +141,13 @@ function displayedRoute() {
 }
 
 test("both route fields use full-screen search with the same persistent filters", async () => {
+  const current = (await getClasses("student"))[0];
+  jest
+    .mocked(getClasses)
+    .mockResolvedValue([
+      current,
+      { ...current, id: "winter", term: 2270, title: "Sample Winter" },
+    ]);
   const user = await openRoutePlanner();
   const map = () =>
     screen.getByTestId("map-area", { includeHiddenElements: true });
@@ -154,17 +162,26 @@ test("both route fields use full-screen search with the same persistent filters"
       "Sample",
     );
     await user.press(screen.getByRole("button", { name: /^Filters/ }));
-    if (field === "From")
+    if (field === "From") {
       await user.press(screen.getByRole("checkbox", { name: "Classrooms" }));
+      await user.press(screen.getByRole("radio", { name: "Winter 2027" }));
+    }
+    expect(screen.getByRole("radio", { name: "Winter 2027" })).toBeChecked();
     expect(
       screen.getByRole("checkbox", { name: "Classrooms" }),
     ).not.toBeChecked();
     await user.press(screen.getByRole("button", { name: "Close filters" }));
+    expect(screen.getByText("CSE 101 · Sample Winter")).toBeOnTheScreen();
+    expect(screen.queryByText("CSE 101 · Sample Course")).not.toBeOnTheScreen();
     expect(screen.queryByText(room.name)).not.toBeOnTheScreen();
     expect(screen.getByText(fountain.name)).toBeOnTheScreen();
     await user.press(screen.getByRole("button", { name: "Back to route" }));
     expect(map()).not.toHaveStyle({ display: "none" });
   }
+  await user.press(screen.getByRole("button", { name: "Close route" }));
+  await user.type(screen.getByLabelText("Search classes and places"), "Sample");
+  expect(screen.getByText("CSE 101 · Sample Winter")).toBeOnTheScreen();
+  expect(screen.queryByText("CSE 101 · Sample Course")).not.toBeOnTheScreen();
 });
 
 test("route and main search share the Distance filter without hiding the selected endpoint", async () => {
@@ -265,6 +282,7 @@ test("US-3.3-T-2 AC3: requests a route between the selected endpoints and sends 
       id: "1",
       placeId: room.id,
       ownerId: null,
+      term: 2268,
       courseCode: "CSE 101",
       title: "Sample Course",
       instructor: null,

@@ -2,6 +2,7 @@ import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Button from "../../ui/Button";
 import { colors, surfaces, typography } from "../../ui/theme";
+import { termLabel } from "./classData";
 import type { ClassView, Class, ClassError } from "./types.ts";
 
 type Props = {
@@ -31,6 +32,9 @@ export default function ClassCard({
         <Text style={styles.courseCode}>{item.courseCode}</Text>
       )}
       <Text style={styles.title}>{item.title}</Text>
+      {item.term != null && (
+        <Text style={styles.detail}>{termLabel(item.term)}</Text>
+      )}
       {item.instructor && <Text style={styles.detail}>{item.instructor}</Text>}
       {item.ownerId && (
         <Text style={styles.detail}>Manual class · Only you</Text>

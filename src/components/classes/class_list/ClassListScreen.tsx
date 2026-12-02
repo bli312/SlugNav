@@ -14,7 +14,8 @@ import ManualClassForm from "./ManualClassForm";
 import useClasses from "./useClasses";
 import type { ClassView } from "./types.ts";
 import Searchbar from "../../search/Searchbar";
-import { matchesClass } from "./classData";
+import { classesForTerm, CURRENT_TERM, matchesClass } from "./classData";
+import SearchFilters from "../../search/SearchFilters";
 import { colors, typography } from "../../ui/theme";
 import Tabs from "../../ui/Tabs";
 import WeeklyCalendar from "../weekly-calendar/WeeklyCalendar";
@@ -33,6 +34,7 @@ function ClassesForUser({ userId }: { userId: string }) {
   const [layout, setLayout] = useState<"calendar" | "list">("calendar");
   const [showManual, setShowManual] = useState(false);
   const [search, setSearch] = useState("");
+  const [term, setTerm] = useState<number | null>(CURRENT_TERM);
 
   function handleViewChange(nextView: ClassView) {
     if (nextView === view) return;
@@ -61,7 +63,7 @@ function ClassesForUser({ userId }: { userId: string }) {
       </View>
     );
   }
-  const filtered = classes.filter(
+  const filtered = classesForTerm(classes, term).filter(
     (item) =>
       (view === "schedule" ? item.saved : item.ownerId === null) &&
       matchesClass(item, search),
@@ -80,6 +82,7 @@ function ClassesForUser({ userId }: { userId: string }) {
         onSearchChange={setSearch}
         placeholder="Search classes"
       />
+      <SearchFilters classes={classes} term={term} onTermChange={setTerm} />
       {view === "schedule" && (
         <Tabs
           options={[
@@ -97,8 +100,10 @@ function ClassesForUser({ userId }: { userId: string }) {
       {search.trim()
         ? "No matching classes."
         : view === "schedule"
-          ? "No saved classes yet."
-          : "No classes available yet."}
+          ? classes.some((item) => item.saved)
+            ? "No saved classes for this term."
+            : "No saved classes yet."
+          : "No classes available for this term."}
     </Text>
   );
   if (view === "schedule" && layout === "calendar") {

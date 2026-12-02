@@ -27,6 +27,7 @@ function clientWith(fetch) {
 function row(overrides = {}) {
   return {
     id: 1,
+    term: 2268,
     place_id: null,
     owner_id: null,
     code: "CSE 115A - 02",
@@ -59,6 +60,7 @@ test("loading classes restores saved status and meeting details from the databas
     assert.equal(url.searchParams.get("order"), "code.asc,id.asc");
     assert.match(url.searchParams.get("select"), /class_meetings\(/);
     assert.match(url.searchParams.get("select"), /place_id/);
+    assert.ok(url.searchParams.get("select").split(",").includes("term"));
     assert.match(url.searchParams.get("select"), /user_classes\(user_id\)/);
     if (Number(url.searchParams.get("offset")) > 0) return Response.json([]);
     return Response.json([
@@ -72,6 +74,7 @@ test("loading classes restores saved status and meeting details from the databas
     ]);
   });
   const classes = await getClasses(client);
+  assert.equal(classes[0].term, 2268);
   assert.equal(classes[0].saved, true);
   assert.equal(classes[0].placeId, 42);
   assert.equal(classes[1].placeId, null);
@@ -193,6 +196,7 @@ test("manual creation makes one transactional RPC and returns the saved class", 
     return Response.json(
       row({
         owner_id: "student",
+        term: null,
         name: "My class",
         user_classes: [{ user_id: "student" }],
         class_meetings: [],
@@ -202,6 +206,7 @@ test("manual creation makes one transactional RPC and returns the saved class", 
   const created = await createManualClass(client, draft);
   assert.equal(created.saved, true);
   assert.equal(created.ownerId, "student");
+  assert.equal(created.term, null);
   assert.equal(created.title, "My class");
   assert.equal(calls, 1);
 });
