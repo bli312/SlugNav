@@ -164,7 +164,7 @@ silence alerts, and powered-off occurrences are not replayed by the app.
 | `npm run export` | Check production bundling for iOS, Android, and web |
 | `npm run scrape:local` | Scrapes class info off PISA UCSC and puts it onto your browser |
 | `npm run scrape:export` | Scrapes class info off PISA UCSC and puts it onto Supabase Database |
-| `npm run locations:export` | Grabs known locations and imports it into Supabase Database |
+| `npm run locations:export` | Imports known classrooms/buildings into places and links catalog classes; see [setup](docs/class-schema.md#classroom-and-building-places). |
 | `npm run check:scripts` | Run TypeScript, ESLint, and tests with coverage |
 
 Bundling does not test native device behavior.
@@ -211,9 +211,10 @@ target. Changes with no added or modified measured source lines pass the check.
   Focus search to browse or type to narrow the results. Category and distance
   filters apply together to results: **All places** has no distance
   limit; **Near me** includes mapped places within 1,000 ft in a straight line
-  and requires location access. Classes show their saved meeting/location text
-  and are excluded from Near me until they have map coordinates. Tap a place
-  to show its map pin or choose it as a route endpoint. The map shows the selected
+  and requires location access. Classes linked to a classroom or building place
+  can be selected on the map or as route endpoints, and participate in Near me.
+  Unmapped classes retain their meeting text and are excluded from Near me.
+  Tap a place or mapped class to show its map pin or choose it as a route endpoint. The map shows the selected
   place, your location when enabled, and any active route. Browsing or changing
   filters keeps the selected place until you choose another one.
 

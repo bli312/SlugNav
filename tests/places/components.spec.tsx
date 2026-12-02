@@ -71,6 +71,7 @@ test("map selections can move and saving passes the new place to the shared sele
 
   expect(screen.getByLabelText("Place name")).toHaveDisplayValue("");
   expect(screen.getByRole("radio", { name: "Classroom" })).not.toBeChecked();
+  expect(screen.queryByRole("radio", { name: "Building" })).toBeNull();
   const initialHTML = screen.getByTestId("map").props.source.html;
   await tapMap(36);
   await tapMap(37);

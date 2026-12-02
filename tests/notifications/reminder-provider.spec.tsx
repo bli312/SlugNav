@@ -404,6 +404,7 @@ test("US-4.2-T-1 AC13 AC15: successful class mutations refresh; failed ones do n
   await save();
   const item = {
     id: "1",
+    placeId: null,
     saved: false,
     ownerId: null,
     meetings: [],

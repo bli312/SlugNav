@@ -87,6 +87,7 @@ test("invalid input fails before calling Supabase", async () => {
   for (const [name, type, point, message] of [
     ["  ", "classroom", location, "Enter a place name."],
     ["Room", "", location, "Choose a place type."],
+    ["Hall", "building", location, "Choose a place type."],
     ["Room", "__proto__", location, "Choose a place type."],
     ["Room", "classroom", null, "Choose a location on the map."],
     [

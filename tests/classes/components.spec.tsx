@@ -27,6 +27,7 @@ jest.mock("../../src/components/classes/class_list/GetClasses");
 const api = jest.mocked(classesApi);
 const catalog: Class = {
   id: "1",
+  placeId: null,
   ownerId: null,
   courseCode: "TEST 101",
   title: "Catalog class",

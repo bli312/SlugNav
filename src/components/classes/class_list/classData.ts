@@ -16,6 +16,7 @@ export function matchesClass(item: Class, search: string): boolean {
 
 export type ClassRow = {
   id: number;
+  place_id: number | null;
   owner_id: string | null;
   code: string | null;
   name: string;
@@ -63,6 +64,7 @@ export function toClass(row: ClassRow): Class {
   }
   return {
     id: String(row.id),
+    placeId: row.place_id ?? null,
     ownerId: row.owner_id,
     courseCode: row.code,
     title: row.name,

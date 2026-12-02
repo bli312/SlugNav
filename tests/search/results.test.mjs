@@ -68,7 +68,9 @@ test("blank queries browse all matching categories; text narrows the results", (
       ["class:1", "class:2", "place:1", "place:2", "place:3"],
     );
     assert.deepEqual(
-      searchResults(classes, places, query, ["bathroom"]).map((item) => item.key),
+      searchResults(classes, places, query, ["bathroom"]).map(
+        (item) => item.key,
+      ),
       ["place:2"],
     );
   }
@@ -89,5 +91,28 @@ test("blank queries browse all matching categories; text narrows the results", (
       (item) => item.key,
     ),
     ["class:1", "place:1"],
+  );
+});
+
+test("class results select the referenced classroom or building by ID, never by a similar name", () => {
+  const building = {
+    ...places[0],
+    id: 4,
+    name: "Sample Building",
+    type: "building",
+  };
+  const mapped = classes.map((item, index) => ({
+    ...item,
+    placeId: index ? building.id : places[0].id,
+  }));
+  const results = searchResults(mapped, [...places, building], "", ["classes"]);
+  assert.deepEqual(
+    results.map((result) => result.place),
+    [places[0], building],
+  );
+  assert.equal(searchResults(mapped, [], "", ["classes"])[0].place, undefined);
+  assert.deepEqual(
+    searchResults([], [building], "", ["building"])[0].place,
+    building,
   );
 });

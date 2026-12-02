@@ -42,17 +42,19 @@ export default function SearchPanel({
   children,
 }: Props) {
   const results = searchResults(
-    filters.nearMe ? [] : classes,
+    classes,
     filters.places,
     query,
     filters.categories,
-  ).map((result) => ({
-    ...result,
-    detail:
-      result.place && filters.nearMe && filters.location.status === "found"
-        ? `${result.detail} · ${formatDistance(distanceMeters(filters.location.location, result.place))}`
-        : result.detail,
-  }));
+  )
+    .filter((result) => !filters.nearMe || result.place)
+    .map((result) => ({
+      ...result,
+      detail:
+        result.place && filters.nearMe && filters.location.status === "found"
+          ? `${result.detail} · ${formatDistance(distanceMeters(filters.location.location, result.place))}`
+          : result.detail,
+    }));
   const message = loading
     ? "Loading search results…"
     : error || filters.locationMessage;

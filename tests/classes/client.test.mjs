@@ -27,6 +27,7 @@ function clientWith(fetch) {
 function row(overrides = {}) {
   return {
     id: 1,
+    place_id: null,
     owner_id: null,
     code: "CSE 115A - 02",
     name: "Software Engineering",
@@ -57,11 +58,13 @@ test("loading classes restores saved status and meeting details from the databas
     );
     assert.equal(url.searchParams.get("order"), "code.asc,id.asc");
     assert.match(url.searchParams.get("select"), /class_meetings\(/);
+    assert.match(url.searchParams.get("select"), /place_id/);
     assert.match(url.searchParams.get("select"), /user_classes\(user_id\)/);
     if (Number(url.searchParams.get("offset")) > 0) return Response.json([]);
     return Response.json([
       row({
         user_classes: [{ user_id: "student" }],
+        place_id: 42,
         location: "Old location",
         day_and_time: "Old meeting text",
       }),
@@ -70,6 +73,8 @@ test("loading classes restores saved status and meeting details from the databas
   });
   const classes = await getClasses(client);
   assert.equal(classes[0].saved, true);
+  assert.equal(classes[0].placeId, 42);
+  assert.equal(classes[1].placeId, null);
   assert.equal(classes[0].courseCode, "CSE 115A - 02");
   assert.equal(classes[0].title, "Software Engineering");
   assert.equal(classes[1].saved, false);

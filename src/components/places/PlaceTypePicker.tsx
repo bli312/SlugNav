@@ -1,7 +1,7 @@
 import React from "react";
 import { StyleSheet, View } from "react-native";
 import Choice from "../ui/Choice";
-import { placeTypes } from "./places";
+import { studentPlaceTypes } from "./places";
 
 type Props = {
   value: string;
@@ -12,7 +12,7 @@ type Props = {
 export default function PlaceTypePicker({ value, disabled, onChange }: Props) {
   return (
     <View style={styles.options}>
-      {Object.entries(placeTypes).map(([type, label]) => (
+      {Object.entries(studentPlaceTypes).map(([type, label]) => (
         <Choice
           key={type}
           label={label}
