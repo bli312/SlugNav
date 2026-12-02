@@ -62,7 +62,11 @@ jest.mock("expo-router", () => {
   }: React.PropsWithChildren<{ guard: boolean }>) => (guard ? children : null);
   Stack.Screen = ({ name }: { name?: string }) =>
     name ? React.createElement(Text, null, `route:${name}`) : null;
-  return { Stack, useRouter: () => ({ push: mockPush }) };
+  return {
+    Stack,
+    useRouter: () => ({ push: mockPush }),
+    useLocalSearchParams: () => ({}),
+  };
 });
 function App() {
   return (

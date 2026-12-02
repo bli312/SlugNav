@@ -13,6 +13,31 @@ export default function FeedbackReportsRoute() {
         options={{
           headerShown: true,
           title: "Feedback and Reports",
+          headerBackVisible: false,
+          headerLeft: () => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Back to map"
+              onPress={() => {
+                if (router.canGoBack()) {
+                  router.back();
+                } else {
+                  router.replace("/");
+                }
+              }}
+              style={{ paddingHorizontal: 12, paddingVertical: 6 }}
+            >
+              <Text
+                style={{
+                  color: colors.primary,
+                  fontSize: 22,
+                  fontWeight: "600",
+                }}
+              >
+                ←
+              </Text>
+            </Pressable>
+          ),
           headerRight: () => (
             <Pressable
               accessibilityRole="button"
@@ -24,7 +49,11 @@ export default function FeedbackReportsRoute() {
           ),
         }}
       />
-      <FeedbackReportsScreen />
+      <FeedbackReportsScreen
+        onViewPlaceOnMap={(placeId) =>
+          router.push({ pathname: "/", params: { placeId: String(placeId) } })
+        }
+      />
     </>
   );
 }

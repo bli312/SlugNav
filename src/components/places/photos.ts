@@ -8,6 +8,16 @@ export const PLACE_PHOTOS_BUCKET = "place-photos";
 export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const SIGNED_URL_SECONDS = 3600;
 
+export const photoReportReasons = {
+  inappropriate: "Inappropriate or offensive content",
+  inaccurate: "Wrong place or misleading photo",
+  blurry: "Blurry or unusable photo",
+  duplicate: "Duplicate photo",
+  other: "Other issue",
+} as const;
+
+export type PhotoReportReason = keyof typeof photoReportReasons;
+
 // The photo types the bucket accepts, and the file extension for each.
 const photoExtensions: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -140,6 +150,7 @@ export async function getPlacePhotos(
     .from("place_photos")
     .select(photoColumns)
     .eq("place_id", placeId)
+    .is("deleted_at", null)
     .order("created_at", { ascending: false });
   if (error) throw new Error("Could not load photos.");
   const rows = (data ?? []) as PhotoRow[];
@@ -165,6 +176,7 @@ export async function getMyPhotos(client: SupabaseClient): Promise<MyPhoto[]> {
     .from("place_photos")
     .select(`${photoColumns}, places(name)`)
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .order("created_at", { ascending: false });
   if (error) throw new Error("Could not load your photos.");
   const rows = (data ?? []) as Array<PhotoRow & { places: PlaceName }>;
@@ -217,4 +229,48 @@ export async function deletePlacePhoto(
     .from(PLACE_PHOTOS_BUCKET)
     .remove([photo.storagePath]);
   if (removeError) throw new Error("Could not delete the photo.");
+}
+
+export async function getUserReportedPhotoIds(
+  client: SupabaseClient,
+  userId: string | undefined,
+  photoIds: number[],
+): Promise<number[]> {
+  if (!userId || !photoIds.length || typeof client?.from !== "function") {
+    return [];
+  }
+  try {
+    const { data, error } = await client
+      .from("photo_reports")
+      .select("photo_id")
+      .eq("user_id", userId)
+      .in("photo_id", photoIds);
+    if (error || !Array.isArray(data)) return [];
+    return data.map((row: { photo_id: number }) => Number(row.photo_id));
+  } catch {
+    return [];
+  }
+}
+
+export async function submitPhotoReport(
+  client: SupabaseClient,
+  photoId: number,
+  reason: PhotoReportReason,
+  details?: string,
+): Promise<void> {
+  if (!Object.hasOwn(photoReportReasons, reason)) {
+    throw new Error("Invalid photo report reason.");
+  }
+  const text = details?.trim() || null;
+  if (text && text.length > 500) {
+    throw new Error("Details must be 500 characters or fewer.");
+  }
+
+  const { error } = await client.from("photo_reports").insert({
+    photo_id: photoId,
+    reason,
+    details: text,
+  });
+
+  if (error) throw new Error(error.message || "Could not submit photo report.");
 }

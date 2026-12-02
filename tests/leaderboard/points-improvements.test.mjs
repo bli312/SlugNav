@@ -11,9 +11,36 @@ import {
   deleteComment,
   filterVisiblePlaceComments,
   getPlaceFeedback,
+  getUserSubmissions,
   postComment,
   submitCommentReport,
 } from "../../src/components/places/feedback.ts";
+import {
+  formatPlaceReportSummary,
+  getPlaceReportSummaries,
+  getPlaces,
+} from "../../src/components/places/places.ts";
+import {
+  addModerator,
+  getModerationHistory,
+  getModerationQueue,
+  getMyModeratorProfile,
+  isCurrentUserModerator,
+  moderateDismissCommentReports,
+  moderateDismissPhotoReports,
+  moderateDismissPlaceReports,
+  moderateRemoveComment,
+  moderateRemovePhoto,
+  moderateRemovePlace,
+  removeModerator,
+  undoModerationAction,
+  updateModeratorRole,
+} from "../../src/components/places/moderation.ts";
+import {
+  getUserReportedPhotoIds,
+  submitPhotoReport,
+} from "../../src/components/places/photos.ts";
+import { placeToMarker } from "../../src/components/search/explore.ts";
 
 test("formatSignedPoints formats positive, zero, and negative point entries", () => {
   assert.equal(formatSignedPoints(10), "+10 pts");
@@ -338,4 +365,394 @@ test("getPlaceFeedback uses get_visible_place_comments RPC and comment actions c
     submitCommentReport({}, 12, "not_a_reason"),
     /Invalid report reason/,
   );
+});
+
+test("US-4.10-T-1 AC3: formatPlaceReportSummary and placeToMarker format flagged pins above threshold", async () => {
+  const summaryClient = {
+    rpc: async () => ({
+      data: [
+        {
+          place_id: 5,
+          total_reports: 3,
+          reason: "inaccurate",
+          reason_count: 2,
+        },
+        {
+          place_id: 5,
+          total_reports: 3,
+          reason: "duplicate",
+          reason_count: 1,
+        },
+      ],
+      error: null,
+    }),
+  };
+
+  const map = await getPlaceReportSummaries(summaryClient);
+  assert.equal(map[5].totalReports, 3);
+  assert.equal(
+    formatPlaceReportSummary(map[5]),
+    "Reported by 3 users because: Inaccurate location or details (2), Duplicate place (1)",
+  );
+
+  const marker = placeToMarker(
+    {
+      id: 5,
+      name: "Bathroom #2",
+      type: "bathroom",
+      latitude: 37.0,
+      longitude: -122.06,
+    },
+    map[5],
+  );
+  assert.equal(marker.variant, "reported");
+  assert.match(
+    marker.popup.title,
+    /^Bathroom #2 \(Reported by 3 users because:/,
+  );
+});
+
+test("US-4.10-T-1 AC4: getPlaces filters deleted_at is null", async () => {
+  let isDeletedNullCalled = false;
+  let page = 0;
+  const client = {
+    from: (table) => {
+      assert.equal(table, "places");
+      return {
+        select: () => ({
+          is: (col, val) => {
+            assert.deepEqual([col, val], ["deleted_at", null]);
+            isDeletedNullCalled = true;
+            return {
+              order: () => ({
+                order: () => ({
+                  range: () => ({
+                    overrideTypes: async () => {
+                      page += 1;
+                      return {
+                        data:
+                          page === 1
+                            ? [
+                                {
+                                  id: 1,
+                                  name: "Live Spot",
+                                  type: "bathroom",
+                                  latitude: 37,
+                                  longitude: -122,
+                                },
+                              ]
+                            : [],
+                        error: null,
+                      };
+                    },
+                  }),
+                }),
+              }),
+            };
+          },
+        }),
+      };
+    },
+  };
+  const places = await getPlaces(client);
+  assert.equal(isDeletedNullCalled, true);
+  assert.equal(places.length, 1);
+});
+
+test("US-4.10-T-1 AC1 AC5 AC6: moderation helpers call database RPCs and validate @ucsc.edu emails", async () => {
+  const calls = [];
+  const modClient = {
+    storage: {
+      from: () => ({
+        createSignedUrls: async () => ({
+          data: [{ path: "u/1/p.jpg", signedUrl: "https://signed.test/p.jpg" }],
+          error: null,
+        }),
+      }),
+    },
+    rpc: async (fn, args) => {
+      calls.push([fn, args]);
+      if (fn === "get_my_moderator_profile") {
+        return {
+          data: [{ is_mod: true, role: "owner", email: "bli312@ucsc.edu" }],
+          error: null,
+        };
+      }
+      if (fn === "get_reported_places_for_moderation") {
+        return {
+          data: [
+            {
+              place_id: 1,
+              place_name: "Fake Spot",
+              place_type: "bathroom",
+              report_count: 3,
+              reasons_summary: "inaccurate (3)",
+              latest_reported_at: "2026-12-01T00:00:00Z",
+            },
+          ],
+          error: null,
+        };
+      }
+      if (fn === "get_reported_comments_for_moderation") {
+        return {
+          data: [
+            {
+              comment_id: 5,
+              place_id: 1,
+              place_name: "Fake Spot",
+              content: "spam",
+              author_name: "Slug 0001",
+              report_count: 2,
+              reasons_summary: "spam (2)",
+              latest_reported_at: "2026-12-01T00:00:00Z",
+            },
+          ],
+          error: null,
+        };
+      }
+      if (fn === "get_reported_photos_for_moderation") {
+        return {
+          data: [
+            {
+              photo_id: 8,
+              place_id: 1,
+              place_name: "Fake Spot",
+              storage_path: "u/1/p.jpg",
+              author_name: "Slug 0001",
+              report_count: 1,
+              reasons_summary: "blurry (1)",
+              latest_reported_at: "2026-12-01T00:00:00Z",
+            },
+          ],
+          error: null,
+        };
+      }
+      if (fn === "list_moderators") {
+        return {
+          data: [
+            {
+              email: "bli312@ucsc.edu",
+              role: "owner",
+              created_at: "2026-12-01",
+            },
+          ],
+          error: null,
+        };
+      }
+      if (fn === "get_moderation_history") {
+        return {
+          data: [
+            {
+              id: 11,
+              target_type: "photo",
+              target_id: 8,
+              target_label: "Photo on Fake Spot",
+              action_type: "remove",
+              actor_email: "bli312@ucsc.edu",
+              actor_role: "owner",
+              penalty_points: -10,
+              undone_at: null,
+              undone_by_email: null,
+              created_at: "2026-12-01T00:00:00Z",
+            },
+          ],
+          error: null,
+        };
+      }
+      if (fn === "add_moderator") return { data: args.new_email, error: null };
+      return { data: null, error: null };
+    },
+  };
+
+  assert.deepEqual(await getMyModeratorProfile(modClient), {
+    isMod: true,
+    role: "owner",
+    email: "bli312@ucsc.edu",
+  });
+  assert.equal(await isCurrentUserModerator(modClient), true);
+  assert.equal(await isCurrentUserModerator({}), false);
+
+  const queue = await getModerationQueue(modClient);
+  assert.equal(queue.places.length, 1);
+  assert.equal(queue.comments.length, 1);
+  assert.equal(queue.photos.length, 1);
+  assert.equal(queue.photos[0].url, "https://signed.test/p.jpg");
+  assert.equal(queue.moderators[0].role, "owner");
+
+  const history = await getModerationHistory(modClient, "all");
+  assert.equal(history.length, 1);
+  assert.equal(history[0].actorRole, "owner");
+  await undoModerationAction(modClient, 11);
+
+  await assert.rejects(
+    addModerator(modClient, "user@gmail.com"),
+    /@ucsc\.edu/,
+  );
+  assert.equal(
+    await addModerator(modClient, "  NewDev@UCSC.edu ", "developer"),
+    "newdev@ucsc.edu",
+  );
+  await updateModeratorRole(modClient, "newdev@ucsc.edu", "reviewer");
+  await removeModerator(modClient, "newdev@ucsc.edu");
+  await moderateRemovePlace(modClient, 1);
+  await moderateDismissPlaceReports(modClient, 1);
+  await moderateRemoveComment(modClient, 5);
+  await moderateDismissCommentReports(modClient, 5);
+  await moderateRemovePhoto(modClient, 8);
+  await moderateDismissPhotoReports(modClient, 8);
+
+  assert.ok(calls.some(([fn]) => fn === "moderate_remove_place"));
+  assert.ok(calls.some(([fn]) => fn === "moderate_remove_comment"));
+  assert.ok(calls.some(([fn]) => fn === "moderate_remove_photo"));
+  assert.ok(calls.some(([fn]) => fn === "undo_moderation_action"));
+});
+
+test("US-4.10-T-1 AC2: photo reporting helpers validate reasons and query user reported photo ids", async () => {
+  let sent;
+  const client = {
+    from: (table) => {
+      assert.equal(table, "photo_reports");
+      return {
+        insert: async (payload) => {
+          sent = payload;
+          return { error: null };
+        },
+        select: () => ({
+          eq: () => ({
+            in: async () => ({ data: [{ photo_id: 4 }], error: null }),
+          }),
+        }),
+      };
+    },
+  };
+  await submitPhotoReport(client, 4, "blurry", "  too dark ");
+  assert.deepEqual(sent, {
+    photo_id: 4,
+    reason: "blurry",
+    details: "too dark",
+  });
+  await assert.rejects(
+    submitPhotoReport(client, 4, "bad_reason"),
+    /Invalid photo report reason/,
+  );
+  assert.deepEqual(await getUserReportedPhotoIds(client, "u1", [4, 5]), [4]);
+  assert.deepEqual(await getUserReportedPhotoIds(client, "u1", []), []);
+});
+
+test("US-4.10-T-1 AC7: getUserSubmissions aggregates place, comment, and photo reports without emails", async () => {
+  const client = {
+    from: (table) => ({
+      select: () => ({
+        eq: () => ({
+          order: async () => {
+            if (table === "place_votes") {
+              return {
+                data: [
+                  {
+                    id: 1,
+                    place_id: 10,
+                    option_key: "clean",
+                    choice: "yes",
+                    updated_at: "2026-12-01T00:00:00Z",
+                    places: { name: "McHenry", type: "study_spot" },
+                  },
+                ],
+                error: null,
+              };
+            }
+            if (table === "place_comments") {
+              return {
+                data: [
+                  {
+                    id: 2,
+                    place_id: 10,
+                    content: "Quiet spot",
+                    created_at: "2026-12-01T01:00:00Z",
+                    parent_id: null,
+                    deleted_at: null,
+                    deleted_reason: null,
+                    places: { name: "McHenry", type: "study_spot" },
+                  },
+                ],
+                error: null,
+              };
+            }
+            if (table === "place_reports") {
+              return {
+                data: [
+                  {
+                    id: 3,
+                    place_id: 10,
+                    reason: "closed",
+                    details: null,
+                    status: "pending",
+                    reviewed_at: null,
+                    created_at: "2026-12-01T02:00:00Z",
+                    places: [{ name: "McHenry", type: "study_spot" }],
+                  },
+                ],
+                error: null,
+              };
+            }
+            if (table === "comment_reports") {
+              return {
+                data: [
+                  {
+                    id: 4,
+                    comment_id: 9,
+                    reason: "spam",
+                    details: "bot",
+                    status: "approved",
+                    reviewed_at: "2026-12-01T03:00:00Z",
+                    created_at: "2026-12-01T02:30:00Z",
+                    place_comments: [
+                      {
+                        id: 9,
+                        content: "Buy stuff",
+                        place_id: 10,
+                        places: [{ name: "McHenry", type: "study_spot" }],
+                      },
+                    ],
+                  },
+                ],
+                error: null,
+              };
+            }
+            if (table === "photo_reports") {
+              return {
+                data: [
+                  {
+                    id: 5,
+                    photo_id: 7,
+                    reason: "blurry",
+                    details: "dark",
+                    status: "dismissed",
+                    reviewed_at: "2026-12-01T04:00:00Z",
+                    created_at: "2026-12-01T03:00:00Z",
+                    place_photos: {
+                      id: 7,
+                      place_id: 10,
+                      places: { name: "McHenry", type: "study_spot" },
+                    },
+                  },
+                ],
+                error: null,
+              };
+            }
+            return { data: [], error: null };
+          },
+        }),
+      }),
+    }),
+  };
+
+  const subs = await getUserSubmissions(client, "user-1");
+  assert.equal(subs.votes.length, 1);
+  assert.equal(subs.comments.length, 1);
+  assert.equal(subs.reports.length, 3);
+  assert.equal(subs.reports[0].targetType, "photo");
+  assert.equal(subs.reports[0].id, 2000005);
+  assert.equal(subs.reports[1].targetType, "comment");
+  assert.equal(subs.reports[1].id, 1000004);
+  assert.equal(subs.reports[2].targetType, "place");
 });
