@@ -30,6 +30,31 @@ export interface ContributionPointStatus {
   allowZero: boolean;
 }
 
+export interface ThreadMessage {
+  id: number;
+  senderRole: string;
+  senderLabel: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface PointAppeal {
+  id: number;
+  pointEntryId: number | null;
+  reason: string;
+  status: "pending" | "approved" | "rejected" | "resolved";
+  reviewerReply: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  closedAt?: string | null;
+  closedByName?: string | null;
+  needsModeratorAttention?: boolean;
+  penaltyPoints?: number | null;
+  penaltyDescription?: string | null;
+  messages?: ThreadMessage[];
+  createdAt: string;
+}
+
 export function getAnonymousSlug(userId: string): string {
   if (!userId) return "Anonymous Slug";
   const hex = userId.replace(/-/g, "").slice(0, 4);
@@ -72,7 +97,8 @@ export async function getLeaderboard(
       rank: Number(row.rank),
       userId: String(row.user_id),
       displayName:
-        String(row.display_name || "") || getAnonymousSlug(String(row.user_id)),
+        String(row.display_name || "") ||
+        getAnonymousSlug(String(row.user_id)),
       totalPoints: Number(row.total_points ?? 0),
       contributionsCount: Number(row.contributions_count ?? 0),
     }));
@@ -82,7 +108,8 @@ export async function getLeaderboard(
     rank: Number(row.rank),
     userId: String(row.user_id),
     displayName:
-      String(row.display_name || "") || getAnonymousSlug(String(row.user_id)),
+      String(row.display_name || "") ||
+      getAnonymousSlug(String(row.user_id)),
     totalPoints: Number(row.total_points ?? 0),
     contributionsCount: Number(row.contributions_count ?? 0),
   }));
@@ -116,7 +143,8 @@ export async function getUserRank(
     rank: row.rank != null ? Number(row.rank) : null,
     userId: String(row.user_id),
     displayName:
-      String(row.display_name || "") || getAnonymousSlug(String(row.user_id)),
+      String(row.display_name || "") ||
+      getAnonymousSlug(String(row.user_id)),
     totalPoints: Number(row.total_points ?? 0),
     contributionsCount: Number(row.contributions_count ?? 0),
   };
@@ -273,4 +301,108 @@ export async function getDisplayNamesMap(
   } catch {
     return {};
   }
+}
+
+export async function getMyPointAppeals(
+  client: SupabaseClient,
+): Promise<PointAppeal[]> {
+  if (typeof client?.rpc !== "function") return [];
+  try {
+    const { data, error } = await client.rpc("get_my_point_appeals");
+    if (error || !Array.isArray(data)) return [];
+    const appeals: PointAppeal[] = data.map((row: Record<string, unknown>) => ({
+      id: Number(row.id),
+      pointEntryId:
+        row.point_entry_id != null ? Number(row.point_entry_id) : null,
+      reason: String(row.reason ?? ""),
+      status: (row.status as PointAppeal["status"]) ?? "pending",
+      reviewerReply: (row.reviewer_reply as string | null) ?? null,
+      reviewedByName: (row.reviewed_by_name as string | null) ?? null,
+      reviewedAt: (row.reviewed_at as string | null) ?? null,
+      closedAt: (row.closed_at as string | null) ?? null,
+      closedByName: (row.closed_by_name as string | null) ?? null,
+      needsModeratorAttention: Boolean(row.needs_moderator_attention),
+      penaltyPoints:
+        row.penalty_points != null ? Number(row.penalty_points) : null,
+      penaltyDescription: (row.penalty_description as string | null) ?? null,
+      createdAt: String(row.created_at ?? ""),
+    }));
+
+    if (appeals.length > 0 && typeof client?.from === "function") {
+      try {
+        const { data: msgRows } = await client
+          .from("appeal_messages")
+          .select("id, appeal_id, sender_role, sender_label, body, created_at")
+          .in(
+            "appeal_id",
+            appeals.map((a) => a.id),
+          )
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true });
+        if (Array.isArray(msgRows)) {
+          const grouped = new Map<number, ThreadMessage[]>();
+          for (const m of msgRows as Record<string, unknown>[]) {
+            const aid = Number(m.appeal_id);
+            const list = grouped.get(aid) ?? [];
+            list.push({
+              id: Number(m.id),
+              senderRole: String(m.sender_role ?? "user"),
+              senderLabel: String(m.sender_label ?? ""),
+              body: String(m.body ?? ""),
+              createdAt: String(m.created_at ?? ""),
+            });
+            grouped.set(aid, list);
+          }
+          for (const a of appeals) {
+            a.messages = grouped.get(a.id);
+          }
+        }
+      } catch {
+        // Fallback cleanly if appeal_messages isn't mocked.
+      }
+    }
+
+    return appeals;
+  } catch {
+    return [];
+  }
+}
+
+export async function replyToPointAppeal(
+  client: SupabaseClient,
+  appealId: number,
+  rawBody: string,
+): Promise<void> {
+  const body = rawBody.trim();
+  if (!body) throw new Error("Reply cannot be empty.");
+  if (body.length > 500) {
+    throw new Error("Reply must be 500 characters or fewer.");
+  }
+  const { error } = await client.rpc("reply_to_point_appeal", {
+    p_appeal_id: appealId,
+    p_body: body,
+  });
+  if (error) throw new Error(error.message || "Could not send reply.");
+}
+
+export async function submitPointAppeal(
+  client: SupabaseClient,
+  pointEntryId: number,
+  rawReason: string,
+): Promise<number> {
+  const reason = rawReason.trim();
+  if (!reason) {
+    throw new Error("Please explain why your contribution is valid.");
+  }
+  if (reason.length > 500) {
+    throw new Error("Appeal explanation must be 500 characters or fewer.");
+  }
+  const { data, error } = await client.rpc("submit_point_appeal", {
+    p_point_entry_id: pointEntryId,
+    p_reason: reason,
+  });
+  if (error) {
+    throw new Error(error.message || "Could not submit appeal.");
+  }
+  return Number(data ?? 0);
 }

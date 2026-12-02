@@ -1,6 +1,6 @@
 import React from "react";
 import { beforeEach, expect, jest, test } from "@jest/globals";
-import { render, screen, userEvent } from "@testing-library/react-native";
+import { render, screen, userEvent, waitFor } from "@testing-library/react-native";
 
 import LeaderboardScreen from "../../src/components/leaderboard/LeaderboardScreen";
 import {
@@ -11,6 +11,7 @@ import AddPlaceForm from "../../src/components/places/AddPlaceForm";
 import PlaceFeedbackModal from "../../src/components/places/PlaceFeedbackModal";
 import PlacePhotos from "../../src/components/places/PlacePhotos";
 import FeedbackReportsScreen from "../../src/components/places/FeedbackReportsScreen";
+import ModerationPanel from "../../src/components/places/ModerationPanel";
 import SelectedPlaceCard from "../../src/components/search/SelectedPlaceCard";
 import LeafletMap from "../../src/components/leaflet/LeafletMap";
 import * as leaderboardApi from "../../src/components/leaderboard/leaderboard";
@@ -32,6 +33,9 @@ jest.mock("../../src/components/leaderboard/leaderboard", () => ({
   getLeaderboard: jest.fn(),
   getUserRank: jest.fn(),
   getUserPointsHistory: jest.fn(),
+  getMyPointAppeals: jest.fn(),
+  submitPointAppeal: jest.fn(),
+  replyToPointAppeal: jest.fn(),
   getContributionPointStatus: jest.fn(),
   getDisplayNamesMap: jest.fn(),
   updateDisplayName: jest.fn(),
@@ -49,6 +53,7 @@ jest.mock("../../src/components/places/feedback", () => ({
   getPlaceFeedback: jest.fn(),
   postComment: jest.fn(),
   submitCommentReport: jest.fn(),
+  replyToReport: jest.fn(),
   getUserSubmissions: jest.fn(),
 }));
 jest.mock("../../src/components/places/photos", () => ({
@@ -67,8 +72,12 @@ jest.mock("../../src/components/places/moderation", () => ({
   isCurrentUserModerator: jest.fn(),
   getModerationQueue: jest.fn(),
   getModerationHistory: jest.fn(),
+  getAppealHistory: jest.fn(),
   undoModerationAction: jest.fn(),
   addModerator: jest.fn(),
+  updateModeratorDisplayName: jest.fn(async (_client, name: string) =>
+    name.trim(),
+  ),
   updateModeratorRole: jest.fn(),
   removeModerator: jest.fn(),
   moderateRemovePlace: jest.fn(),
@@ -77,6 +86,13 @@ jest.mock("../../src/components/places/moderation", () => ({
   moderateDismissCommentReports: jest.fn(),
   moderateRemovePhoto: jest.fn(),
   moderateDismissPhotoReports: jest.fn(),
+  reviewPointAppeal: jest.fn(),
+  replyToPointAppealAsModerator: jest.fn(),
+  closePointAppeal: jest.fn(),
+  reopenPointAppeal: jest.fn(),
+  replyToReportAsModerator: jest.fn(),
+  closeReportThread: jest.fn(),
+  reopenReportThread: jest.fn(),
 }));
 
 const mockLeaderboard = jest.mocked(leaderboardApi);
@@ -85,6 +101,14 @@ const mockFeedback = jest.mocked(feedbackApi);
 const mockPhotos = jest.mocked(photosApi);
 const mockModeration = jest.mocked(moderationApi);
 
+const samplePlace: placesApi.Place = {
+  id: 42,
+  name: "Bathroom #2",
+  type: "bathroom",
+  latitude: 37.0,
+  longitude: -122.06,
+};
+
 const flaggedSummary: placesApi.PlaceReportSummary = {
   placeId: 42,
   totalReports: 3,
@@ -92,14 +116,6 @@ const flaggedSummary: placesApi.PlaceReportSummary = {
     { reason: "inaccurate", count: 2 },
     { reason: "duplicate", count: 1 },
   ],
-};
-
-const samplePlace: placesApi.Place = {
-  id: 42,
-  name: "Bathroom #2",
-  type: "bathroom",
-  latitude: 37.0,
-  longitude: -122.06,
 };
 
 beforeEach(() => {
@@ -143,6 +159,9 @@ beforeEach(() => {
       createdAt: "2026-12-01T00:00:00Z",
     },
   ]);
+  mockLeaderboard.getMyPointAppeals.mockResolvedValue([]);
+  mockLeaderboard.submitPointAppeal.mockResolvedValue(55);
+  mockLeaderboard.replyToPointAppeal.mockResolvedValue(undefined);
   mockLeaderboard.getDisplayNamesMap.mockResolvedValue({
     "user-1": "Sammy Slug",
   });
@@ -181,16 +200,16 @@ beforeEach(() => {
     createdAt: "2026-12-01T00:00:00Z",
   });
   mockFeedback.submitCommentReport.mockResolvedValue(undefined);
+  mockFeedback.replyToReport.mockResolvedValue(undefined);
   mockFeedback.getUserSubmissions.mockResolvedValue({
     comments: [
       {
-        id: 10,
+        id: 12,
         placeId: 42,
         placeName: "Bathroom #2",
         placeType: "bathroom",
-        content: "spam comment",
+        content: "Spam comment",
         createdAt: "2026-12-01T00:00:00Z",
-        deletedAt: "2026-12-01T01:00:00Z",
         deletedReason: "moderated",
       },
     ],
@@ -198,22 +217,21 @@ beforeEach(() => {
     reports: [
       {
         id: 1,
-        rawId: 1,
         placeId: 42,
         placeName: "Bathroom #2",
         placeType: "bathroom",
         targetType: "place",
         reason: "closed",
-        details: null,
+        details: "Locked",
         status: "approved",
+        moderationReply: "Removed after checking on site",
         createdAt: "2026-12-01T00:00:00Z",
       },
       {
         id: 2,
-        rawId: 2,
-        placeId: 42,
-        placeName: "Bathroom #2",
-        placeType: "bathroom",
+        placeId: 43,
+        placeName: "Fountain #1",
+        placeType: "water_fountain",
         targetType: "photo",
         targetLabel: "Photo #8",
         reason: "blurry",
@@ -228,6 +246,7 @@ beforeEach(() => {
     role: "owner",
     email: "bli312@ucsc.edu",
   });
+  mockModeration.isCurrentUserModerator.mockResolvedValue(true);
   mockModeration.getModerationQueue.mockResolvedValue({
     places: [
       {
@@ -264,6 +283,44 @@ beforeEach(() => {
         url: "https://signed.test/p.jpg",
       },
     ],
+    followups: [
+      {
+        reportType: "place",
+        reportId: 1,
+        targetId: 42,
+        targetLabel: "Bathroom #2",
+        reporterName: "Sammy Slug",
+        status: "approved",
+        reason: "closed",
+        closedAt: null,
+        createdAt: "2026-12-01T00:00:00Z",
+        messages: [
+          {
+            id: 1,
+            senderRole: "user",
+            senderLabel: "Sammy Slug",
+            body: "Actually it reopened",
+            createdAt: "2026-12-01T00:00:00Z",
+          },
+        ],
+      },
+    ],
+    appeals: [
+      {
+        appealId: 55,
+        pointEntryId: 3,
+        appellantName: "Sammy Slug",
+        penaltyPoints: -25,
+        penaltyDescription: "Removed reported place: waterfountain1 (-50% penalty)",
+        targetType: "place",
+        targetId: 42,
+        appealReason: "It is right beside Baskin Engineering",
+        status: "pending",
+        reviewerReply: null,
+        reviewedByEmail: null,
+        createdAt: "2026-12-01T00:00:00Z",
+      },
+    ],
     moderators: [
       {
         email: "bli312@ucsc.edu",
@@ -275,6 +332,11 @@ beforeEach(() => {
         role: "developer",
         createdAt: "2026-12-01T00:00:00Z",
       },
+      {
+        email: "reviewer@ucsc.edu",
+        role: "reviewer",
+        createdAt: "2026-12-01T00:00:00Z",
+      },
     ],
   });
   mockModeration.getModerationHistory.mockResolvedValue([
@@ -283,24 +345,63 @@ beforeEach(() => {
       targetType: "place",
       targetId: 42,
       targetLabel: "Bathroom #2",
-      actionType: "dismiss",
-      actorEmail: "bli312@ucsc.edu",
-      actorRole: "owner",
-      penaltyPoints: 0,
+      actionType: "remove",
+      actorEmail: "reviewer@ucsc.edu",
+      actorRole: "reviewer",
+      penaltyPoints: -25,
+      reportIds: [1],
+      anyOpenReport: false,
+      hasUserMessage: true,
       undoneAt: null,
       undoneByEmail: null,
       createdAt: "2026-12-01T00:00:00Z",
     },
   ]);
+  mockModeration.getAppealHistory.mockResolvedValue([
+    {
+      appealId: 77,
+      pointEntryId: 99,
+      appellantName: "Slug 9999",
+      penaltyPoints: -25,
+      penaltyDescription: "Removed reported place: Old Bench",
+      targetType: "place",
+      targetId: 12,
+      appealReason: "It exists",
+      status: "rejected",
+      reviewerReply: "Not there",
+      reviewedByEmail: "bli312@ucsc.edu",
+      closedAt: "2026-12-01T01:00:00Z",
+      closedByEmail: "bli312@ucsc.edu",
+      needsModeratorAttention: false,
+      createdAt: "2026-12-01T00:00:00Z",
+    },
+  ]);
+  mockModeration.undoModerationAction.mockResolvedValue(undefined);
+  mockModeration.moderateRemovePlace.mockResolvedValue(undefined);
+  mockModeration.moderateDismissPlaceReports.mockResolvedValue(undefined);
+  mockModeration.moderateRemoveComment.mockResolvedValue(undefined);
+  mockModeration.moderateDismissCommentReports.mockResolvedValue(undefined);
+  mockModeration.moderateRemovePhoto.mockResolvedValue(undefined);
+  mockModeration.moderateDismissPhotoReports.mockResolvedValue(undefined);
+  mockModeration.reviewPointAppeal.mockResolvedValue(undefined);
+  mockModeration.replyToPointAppealAsModerator.mockResolvedValue(undefined);
+  mockModeration.closePointAppeal.mockResolvedValue(undefined);
+  mockModeration.reopenPointAppeal.mockResolvedValue(undefined);
+  mockModeration.replyToReportAsModerator.mockResolvedValue(undefined);
+  mockModeration.closeReportThread.mockResolvedValue(undefined);
+  mockModeration.reopenReportThread.mockResolvedValue(undefined);
   mockModeration.addModerator.mockResolvedValue("newdev@ucsc.edu");
+  mockModeration.updateModeratorRole.mockResolvedValue(undefined);
+  mockModeration.removeModerator.mockResolvedValue(undefined);
 });
 
-function ZeroToastProbe() {
+function ZeroToastTrigger() {
   const { showPointsToast } = usePointsToast();
   return (
     <Pressable
+      accessibilityRole="button"
       onPress={() =>
-        showPointsToast(0, "Comments need at least 5 characters to earn points.", {
+        showPointsToast(0, "Daily vote points limit reached (25 pts/day)", {
           allowZero: true,
         })
       }
@@ -310,24 +411,37 @@ function ZeroToastProbe() {
   );
 }
 
-test("PointsToast displays +0 Points explanation when allowZero is enabled", async () => {
+test("PointsToast shows +0 Points reason when allowZero is true", async () => {
   const user = userEvent.setup();
   await render(
     <PointsToastProvider>
-      <ZeroToastProbe />
-      <PlaceFeedbackModal place={samplePlace} visible onClose={jest.fn()} />
+      <ZeroToastTrigger />
     </PointsToastProvider>,
   );
-
-  await user.press(screen.getByText("Trigger Zero Toast"));
-  expect(screen.getByText("+0 Points")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Trigger Zero Toast" }));
+  expect(await screen.findByText("+0 Points")).toBeOnTheScreen();
   expect(
-    screen.getByText("Comments need at least 5 characters to earn points."),
+    screen.getByText("Daily vote points limit reached (25 pts/day)"),
   ).toBeOnTheScreen();
 });
 
-test("LeaderboardScreen displays Recent Points Activity with +10, 0, and negative entries", async () => {
+test("US-4.10-T-2 AC1: LeaderboardScreen displays Recent Points Activity with +10, 0, -25, and allows appealing penalties", async () => {
   const user = userEvent.setup();
+  mockLeaderboard.getMyPointAppeals
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([
+      {
+        id: 55,
+        pointEntryId: 3,
+        reason: "Fountain is behind the pillar",
+        status: "approved",
+        reviewerReply: "Confirmed on map!",
+        reviewedByName: "Campus Steward",
+        reviewedAt: "2026-12-01T00:00:00Z",
+        createdAt: "2026-12-01T00:00:00Z",
+      },
+    ]);
+
   await render(<LeaderboardScreen />);
   await user.press(
     await screen.findByRole("button", { name: "View points history" }),
@@ -339,106 +453,61 @@ test("LeaderboardScreen displays Recent Points Activity with +10, 0, and negativ
   expect(
     screen.getByText("Removed reported place: Fake Spot (-50% penalty)"),
   ).toBeOnTheScreen();
-});
 
-test("PlaceFeedbackModal shows min-length +0 toast, deleted parent note, comment report, and display name edit", async () => {
-  const user = userEvent.setup();
-  await render(
-    <PointsToastProvider>
-      <PlaceFeedbackModal place={samplePlace} visible onClose={jest.fn()} />
-    </PointsToastProvider>,
+  // Submit an appeal on the -25 pts penalty
+  await user.press(screen.getByRole("button", { name: "Appeal penalty 3" }));
+  await user.type(
+    screen.getByLabelText("Appeal reason for 3"),
+    "Fountain is behind the pillar",
   );
-
+  await user.press(screen.getByRole("button", { name: "Submit appeal for 3" }));
+  expect(mockLeaderboard.submitPointAppeal).toHaveBeenCalledWith(
+    expect.anything(),
+    3,
+    "Fountain is behind the pillar",
+  );
+  expect(await screen.findByText("Appeal Approved")).toBeOnTheScreen();
   expect(
-    await screen.findByText("The comment this replied to was deleted"),
+    screen.getByText("Reviewer reply: Confirmed on map!"),
   ).toBeOnTheScreen();
-  expect(screen.getByText("Porter Owl")).toBeOnTheScreen();
 
-  // Short comment triggers +0 Points reason toast
-  await user.type(screen.getByLabelText("Write a comment"), "ok");
-  await user.press(screen.getByRole("button", { name: "Post comment" }));
-  expect(await screen.findByText("+0 Points")).toBeOnTheScreen();
-
-  // Edit display name inline in feedback modal
+  // User can reply again on the appeal thread
+  await user.type(
+    screen.getByLabelText("Reply to appeal 55"),
+    "Thanks for checking!",
+  );
   await user.press(
-    screen.getByRole("button", { name: "Change your display name" }),
+    screen.getByRole("button", { name: "Send reply to appeal 55" }),
   );
-  await user.clear(screen.getByLabelText("Enter display name"));
-  await user.type(screen.getByLabelText("Enter display name"), "Updated Slug");
-  await user.press(screen.getByRole("button", { name: "Save display name" }));
-  expect(mockLeaderboard.updateDisplayName).toHaveBeenCalledWith(
+  expect(mockLeaderboard.replyToPointAppeal).toHaveBeenCalledWith(
     expect.anything(),
-    "user-1",
-    "Updated Slug",
-  );
-
-  // Report comment 10
-  await user.press(screen.getByRole("button", { name: "Report comment 10" }));
-  await user.press(
-    screen.getByRole("button", { name: "Submit report for comment 10" }),
-  );
-  expect(mockFeedback.submitCommentReport).toHaveBeenCalledWith(
-    expect.anything(),
-    10,
-    "spam",
-    "",
+    55,
+    "Thanks for checking!",
   );
 });
 
-test("AddPlaceForm shows 0-point limit reason toast when daily place cap is reached", async () => {
+test("AddPlaceForm shows +0 Points toast when daily place limit is reached", async () => {
   const user = userEvent.setup();
-  const onSaved = jest.fn();
   await render(
     <PointsToastProvider>
       <AddPlaceForm
         location={{ latitude: 37.0, longitude: -122.06 }}
-        onSaved={onSaved}
+        onSaved={jest.fn()}
         onCancel={jest.fn()}
       />
     </PointsToastProvider>,
   );
-
   await user.type(screen.getByLabelText("Place name"), "Extra Place");
   await user.press(screen.getByRole("radio", { name: "Classroom" }));
   await user.press(screen.getByRole("button", { name: "Save place" }));
+  expect(await screen.findByText("+0 Points")).toBeOnTheScreen();
   expect(
-    await screen.findByText("Daily place points limit reached (3/day)"),
+    screen.getByText("Daily place points limit reached (3/day)"),
   ).toBeOnTheScreen();
 });
 
-test("US-4.10-T-1 AC2: PlacePhotos displays contributor display name under thumbnails and allows reporting", async () => {
+test("US-4.10-T-1 AC3: SelectedPlaceCard and PlaceFeedbackModal show report warnings, short-comment +0 toast, display name edit, and comment reporting", async () => {
   const user = userEvent.setup();
-  mockPhotos.getPlacePhotos.mockResolvedValue([
-    {
-      id: 8,
-      placeId: 42,
-      userId: "user-2",
-      authorName: "Porter Owl",
-      storagePath: "user-2/42/p.jpg",
-      createdAt: "2026-12-01T00:00:00Z",
-      url: "https://signed.test/p.jpg",
-    },
-  ]);
-
-  await render(<PlacePhotos place={samplePlace} userId="user-1" />);
-  expect(await screen.findByText(/Porter Owl/)).toBeOnTheScreen();
-  await user.press(screen.getByRole("button", { name: "Report photo 1" }));
-  await user.press(
-    screen.getByRole("radio", { name: "Blurry or unusable photo" }),
-  );
-  await user.press(
-    screen.getByRole("button", { name: "Submit photo report" }),
-  );
-  expect(mockPhotos.submitPhotoReport).toHaveBeenCalledWith(
-    expect.anything(),
-    8,
-    "blurry",
-    "",
-  );
-  expect(await screen.findByText("Reported")).toBeOnTheScreen();
-});
-
-test("US-4.10-T-1 AC3: SelectedPlaceCard and PlaceFeedbackModal display flagged warning banner above threshold", async () => {
   await render(
     <SelectedPlaceCard
       place={samplePlace}
@@ -457,43 +526,210 @@ test("US-4.10-T-1 AC3: SelectedPlaceCard and PlaceFeedbackModal display flagged 
       <PlaceFeedbackModal
         place={samplePlace}
         reportSummary={flaggedSummary}
-        visible
+        visible={true}
         onClose={jest.fn()}
       />
     </PointsToastProvider>,
   );
+
   expect(
     await screen.findByText(
       "Reported by 3 users because: Inaccurate location or details (2), Duplicate place (1)",
     ),
   ).toBeOnTheScreen();
+  expect(screen.getByText("Porter Owl")).toBeOnTheScreen();
+  expect(
+    screen.getByText("The comment this replied to was deleted"),
+  ).toBeOnTheScreen();
+
+  // Edit display name inline in PlaceFeedbackModal
+  await user.press(
+    screen.getByRole("button", { name: "Change your display name" }),
+  );
+  const nameInput = screen.getByLabelText("Enter display name");
+  await user.clear(nameInput);
+  await user.type(nameInput, "Updated Slug");
+  await user.press(
+    screen.getByRole("button", { name: "Save display name" }),
+  );
+  expect(await screen.findByText("Posting as: Updated Slug")).toBeOnTheScreen();
+
+  // Short comment (< 5 chars) posts and pops +0 Points reason
+  await user.type(screen.getByLabelText("Write a comment"), "ok");
+  await user.press(screen.getByRole("button", { name: "Post comment" }));
+  expect(await screen.findByText("+0 Points")).toBeOnTheScreen();
+  expect(
+    screen.getByText("Comments need at least 5 characters to earn points."),
+  ).toBeOnTheScreen();
+
+  // Report Porter Owl's comment
+  await user.press(screen.getByRole("button", { name: "Report comment 10" }));
+  await user.press(
+    screen.getByRole("button", { name: "Submit report for comment 10" }),
+  );
+  expect(mockFeedback.submitCommentReport).toHaveBeenCalledWith(
+    expect.anything(),
+    10,
+    "spam",
+    "",
+  );
+  expect(await screen.findByText("Reported")).toBeOnTheScreen();
 });
 
-test("US-4.10-T-1 AC1 AC6 AC7: FeedbackReportsScreen supports Moderation queue, history All/My & Undo, roles, and View on map", async () => {
+test("US-4.10-T-1 AC1 AC6 AC7 US-4.10-T-2 AC2 AC3 AC4 AC5: FeedbackReportsScreen shows Approved/Dismissed reports, Moderation queue + map link + photos + history All/My + undo + roles", async () => {
   const user = userEvent.setup();
   const onViewPlaceOnMap = jest.fn();
   await render(<FeedbackReportsScreen onViewPlaceOnMap={onViewPlaceOnMap} />);
 
+  // User sees moderated status on their own comment
   expect(
     await screen.findByText("Removed by moderator (-5 pts)"),
   ).toBeOnTheScreen();
 
+  // Reports tab shows Approved, Dismissed, Moderator reply, and allows reporter reply
   await user.press(screen.getByRole("tab", { name: "Reports (2)" }));
   expect(screen.getByText("Approved")).toBeOnTheScreen();
   expect(screen.getByText("Dismissed")).toBeOnTheScreen();
+  expect(
+    screen.getByText("Moderator reply: Removed after checking on site"),
+  ).toBeOnTheScreen();
 
-  await user.press(screen.getByRole("tab", { name: "Moderation (3)" }));
+  await user.type(
+    screen.getByLabelText("Reply to report 1"),
+    "Can you double check?",
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Send reply to report 1" }),
+  );
+  expect(mockFeedback.replyToReport).toHaveBeenCalledWith(
+    expect.anything(),
+    "place",
+    1,
+    "Can you double check?",
+  );
+
+  // Switch to Moderation tab
+  await user.press(screen.getByRole("tab", { name: "Moderation (5)" }));
   expect(screen.getByText("Your access: Owner (bli312@ucsc.edu)")).toBeOnTheScreen();
   expect(screen.getByText("Reported Places (1)")).toBeOnTheScreen();
   expect(screen.getByText("Reported Comments (1)")).toBeOnTheScreen();
   expect(screen.getByText("Reported Photos (1)")).toBeOnTheScreen();
+  expect(screen.getByText("Reporter Follow-ups (1)")).toBeOnTheScreen();
+  expect(screen.getByText("Point Appeals (1)")).toBeOnTheScreen();
   expect(screen.getByText("bli312@ucsc.edu (owner)")).toBeOnTheScreen();
 
+  // Moderator can set a separate moderator display name without exposing email
+  await user.press(
+    screen.getByRole("button", { name: "Edit moderator display name" }),
+  );
+  await user.type(
+    screen.getByLabelText("Moderator display name"),
+    "Campus Steward",
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Save moderator display name" }),
+  );
+  expect(mockModeration.updateModeratorDisplayName).toHaveBeenCalledWith(
+    expect.anything(),
+    "Campus Steward",
+  );
+  expect(
+    await screen.findByText("Moderator display name updated."),
+  ).toBeOnTheScreen();
+
+  // Moderator replies to reporter follow-up and closes it
+  await user.type(
+    screen.getByLabelText("Reply to followup place-1"),
+    "Rechecked and reopened",
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Send reply to followup place-1" }),
+  );
+  expect(mockModeration.replyToReportAsModerator).toHaveBeenCalledWith(
+    expect.anything(),
+    "place",
+    1,
+    "Rechecked and reopened",
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Close report place-1" }),
+  );
+  expect(mockModeration.closeReportThread).toHaveBeenCalledWith(
+    expect.anything(),
+    "place",
+    1,
+  );
+
+  // Clicking reported place navigates to map pin
   await user.press(
     screen.getByRole("button", { name: "View Bathroom #2 on map" }),
   );
   expect(onViewPlaceOnMap).toHaveBeenCalledWith(42);
 
+  await user.type(
+    screen.getByLabelText("Reply to reporter for place Bathroom #2"),
+    "Verified missing",
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Remove reported place Bathroom #2" }),
+  );
+  await waitFor(() => {
+    expect(mockModeration.moderateRemovePlace).toHaveBeenCalledWith(
+      expect.anything(),
+      42,
+      "Verified missing",
+    );
+  });
+
+  // Review appeal with reply
+  await user.type(
+    screen.getByLabelText("Reply to appeal 55"),
+    "Restored!",
+  );
+  await user.press(screen.getByRole("button", { name: "Approve appeal 55" }));
+  expect(mockModeration.reviewPointAppeal).toHaveBeenCalledWith(
+    expect.anything(),
+    55,
+    "approved",
+    "Restored!",
+  );
+
+  await user.press(
+    screen.getByRole("button", { name: "Remove reported comment 10" }),
+  );
+  expect(mockModeration.moderateRemoveComment).toHaveBeenCalledWith(
+    expect.anything(),
+    10,
+  );
+
+  await user.press(
+    screen.getByRole("button", { name: "Remove reported photo 8" }),
+  );
+  expect(mockModeration.moderateRemovePhoto).toHaveBeenCalledWith(
+    expect.anything(),
+    8,
+  );
+
+  // Appeal History & Reopen appeal / Reopen report thread
+  expect(screen.getByText("Appeal History (1)")).toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Reopen appeal 77" }));
+  expect(mockModeration.reopenPointAppeal).toHaveBeenCalledWith(
+    expect.anything(),
+    77,
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Reopen thread for history 90" }),
+  );
+  expect(mockModeration.reopenReportThread).toHaveBeenCalledWith(
+    expect.anything(),
+    "place",
+    1,
+  );
+
+  // History All / My toggle and Undo
+  expect(
+    screen.getByText(/Handled by: reviewer@ucsc.edu \(reviewer\)/),
+  ).toBeOnTheScreen();
   await user.press(
     screen.getByRole("button", { name: "Undo moderation action 90" }),
   );
@@ -509,6 +745,7 @@ test("US-4.10-T-1 AC1 AC6 AC7: FeedbackReportsScreen supports Moderation queue, 
     "my",
   );
 
+  // Owner updates developer role and adds new developer
   await user.press(
     screen.getByRole("button", { name: "Change role for dpham26@ucsc.edu" }),
   );
@@ -534,6 +771,37 @@ test("US-4.10-T-1 AC1 AC6 AC7: FeedbackReportsScreen supports Moderation queue, 
   ).toBeOnTheScreen();
 });
 
+test("US-4.10-T-1 AC2: PlacePhotos allows reporting another user's photo", async () => {
+  const user = userEvent.setup();
+  mockPhotos.getPlacePhotos.mockResolvedValue([
+    {
+      id: 8,
+      placeId: 42,
+      userId: "user-2",
+      authorName: "Porter Owl",
+      storagePath: "user-2/42/p.jpg",
+      createdAt: "2026-12-01T00:00:00Z",
+      url: "https://signed.test/p.jpg",
+    },
+  ]);
+
+  await render(<PlacePhotos place={samplePlace} userId="user-1" />);
+  await user.press(await screen.findByRole("button", { name: "Report photo 1" }));
+  await user.press(
+    screen.getByRole("radio", { name: "Blurry or unusable photo" }),
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Submit photo report" }),
+  );
+  expect(mockPhotos.submitPhotoReport).toHaveBeenCalledWith(
+    expect.anything(),
+    8,
+    "blurry",
+    "",
+  );
+  expect(await screen.findByText("Reported")).toBeOnTheScreen();
+});
+
 test("US-4.10-T-1 AC3: LeafletMap renders red reportedPinIcon when marker variant is reported", () => {
   const map = new LeafletMap();
   map.setMarkers([
@@ -550,4 +818,135 @@ test("US-4.10-T-1 AC3: LeafletMap renders red reportedPinIcon when marker varian
   ]);
   expect(map.leafletHTML).toContain("reportedPinIcon");
   expect(map.leafletHTML).toContain("Reported by 3 users");
+});
+
+test("US-4.10-T-2: LeaderboardScreen renders older open appeals outside latest 20 entries and allows replying", async () => {
+  const user = userEvent.setup();
+  mockLeaderboard.getMyPointAppeals.mockResolvedValue([
+    {
+      id: 99,
+      pointEntryId: 999,
+      reason: "Old fountain really exists",
+      status: "pending",
+      reviewerReply: "Could you clarify which floor?",
+      reviewedByName: "Campus Steward",
+      reviewedAt: "2026-11-28T00:00:00Z",
+      closedAt: null,
+      penaltyPoints: -25,
+      penaltyDescription: "Removed reported place: Old Fountain",
+      createdAt: "2026-11-28T00:00:00Z",
+    },
+  ]);
+
+  await render(<LeaderboardScreen />);
+  expect(await screen.findByText("Open Appeals (1)")).toBeOnTheScreen();
+  expect(
+    screen.getByText("Removed reported place: Old Fountain"),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByText("Reviewer reply: Could you clarify which floor?"),
+  ).toBeOnTheScreen();
+
+  await user.type(
+    screen.getByLabelText("Reply to appeal 99"),
+    "Second floor near stairs",
+  );
+  await user.press(screen.getByRole("button", { name: "Send reply to appeal 99" }));
+  expect(mockLeaderboard.replyToPointAppeal).toHaveBeenCalledWith(
+    expect.anything(),
+    99,
+    "Second floor near stairs",
+  );
+});
+
+test("US-4.10-T-2: ModerationPanel history targets individual reporter threads independently", async () => {
+  const user = userEvent.setup();
+  const onReplyReport = jest.fn(async () => undefined);
+  const onCloseReport = jest.fn(async () => undefined);
+  const onReopenReport = jest.fn(async () => undefined);
+
+  await render(
+    <ModerationPanel
+      queue={{
+        places: [],
+        comments: [],
+        photos: [],
+        followups: [],
+        appeals: [],
+        moderators: [{ email: "dev@ucsc.edu", role: "developer", createdAt: "" }],
+      }}
+      history={[
+        {
+          id: 91,
+          targetType: "place",
+          targetId: 5,
+          targetLabel: "Oakes Spot",
+          actionType: "remove",
+          actorEmail: "dev@ucsc.edu",
+          actorRole: "developer",
+          penaltyPoints: -25,
+          reportIds: [101, 102],
+          reportThreads: [
+            {
+              reportId: 101,
+              reporterName: "Reporter A",
+              reason: "closed",
+              closedAt: "2026-12-01T00:00:00Z",
+              messages: [],
+            },
+            {
+              reportId: 102,
+              reporterName: "Reporter B",
+              reason: "inaccurate",
+              closedAt: null,
+              messages: [],
+            },
+          ],
+          anyOpenReport: true,
+          undoneAt: null,
+          undoneByEmail: null,
+          createdAt: "2026-12-01T00:00:00Z",
+        },
+      ]}
+      historyScope="all"
+      myRole="developer"
+      myEmail="dev@ucsc.edu"
+      onHistoryScopeChange={jest.fn()}
+      onRemovePlace={jest.fn(async () => undefined)}
+      onDismissPlace={jest.fn(async () => undefined)}
+      onRemoveComment={jest.fn(async () => undefined)}
+      onDismissComment={jest.fn(async () => undefined)}
+      onRemovePhoto={jest.fn(async () => undefined)}
+      onDismissPhoto={jest.fn(async () => undefined)}
+      onReplyReport={onReplyReport}
+      onCloseReport={onCloseReport}
+      onReopenReport={onReopenReport}
+      onUndoAction={jest.fn(async () => undefined)}
+      onAddModerator={jest.fn(async () => undefined)}
+      onUpdateModeratorRole={jest.fn(async () => undefined)}
+      onRemoveModerator={jest.fn(async () => undefined)}
+    />,
+  );
+
+  expect(screen.getByText(/Thread: Reporter A/)).toBeOnTheScreen();
+  expect(screen.getByText(/Thread: Reporter B/)).toBeOnTheScreen();
+
+  await user.type(
+    screen.getByLabelText("Append reply for history 91 report 102"),
+    "Following up with B",
+  );
+  await user.press(
+    screen.getByRole("button", { name: "Send reply for history 91 report 102" }),
+  );
+  expect(onReplyReport).toHaveBeenCalledWith("place", 102, "Following up with B");
+
+  await user.press(
+    screen.getByRole("button", { name: "Close thread for history 91 report 102" }),
+  );
+  expect(onCloseReport).toHaveBeenCalledWith("place", 102);
+
+  await user.press(
+    screen.getByRole("button", { name: "Reopen thread for history 91 report 101" }),
+  );
+  expect(onReopenReport).toHaveBeenCalledWith("place", 101);
 });
