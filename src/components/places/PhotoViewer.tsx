@@ -1,7 +1,16 @@
-import React from "react";
-import { Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect } from "react";
+import {
+  Image,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import type { PlacePhoto } from "./photos";
+import { keyStep, stepIndex } from "./photoViewerInput";
 
 type Props = {
   photos: PlacePhoto[];
@@ -21,6 +30,19 @@ export default function PhotoViewer({
   onClose,
 }: Props) {
   const photo = index === null ? undefined : photos[index];
+  const open = index !== null && photo !== undefined;
+
+  // On the web, the left and right arrow keys move between photos.
+  useEffect(() => {
+    if (!open || index === null || Platform.OS !== "web") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const next = stepIndex(index, photos.length, keyStep(event.key));
+      if (next !== index) onIndexChange(next);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, index, photos.length, onIndexChange]);
+
   if (index === null || !photo) return null;
   const position = `${index + 1} of ${photos.length}`;
 

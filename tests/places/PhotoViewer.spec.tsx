@@ -1,11 +1,13 @@
 import React, { useState } from "react";
 import { expect, jest, test } from "@jest/globals";
 import {
+  act,
   fireEvent,
   render,
   screen,
   userEvent,
 } from "@testing-library/react-native";
+import { Platform } from "react-native";
 
 import PhotoViewer from "../../src/components/places/PhotoViewer";
 import type { PlacePhoto } from "../../src/components/places/photos";
@@ -104,4 +106,30 @@ test("US-4.1-T-2 Close and the device back button both close the viewer", async 
   await fireEvent(shownPhoto(), "requestClose");
   expect(onClose).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("1 of 3")).not.toBeOnTheScreen();
+});
+
+test("on the web, the right and left arrow keys move between photos", async () => {
+  // Pretend to run in a browser and capture the viewer's keydown listener.
+  jest.replaceProperty(Platform, "OS", "web");
+  let onKeyDown: ((event: { key: string }) => void) | undefined;
+  const removeEventListener = jest.fn();
+  Object.assign(window, {
+    addEventListener: jest.fn((type: string, handler: typeof onKeyDown) => {
+      if (type === "keydown") onKeyDown = handler;
+    }),
+    removeEventListener,
+  });
+
+  const { unmount } = await render(<Viewer start={0} />);
+  await act(async () => onKeyDown?.({ key: "ArrowRight" }));
+  expect(screen.getByText("2 of 3")).toBeOnTheScreen();
+  await act(async () => onKeyDown?.({ key: "ArrowLeft" }));
+  await act(async () => onKeyDown?.({ key: "ArrowLeft" }));
+  expect(screen.getByText("1 of 3")).toBeOnTheScreen();
+  await act(async () => onKeyDown?.({ key: "Enter" }));
+  expect(screen.getByText("1 of 3")).toBeOnTheScreen();
+
+  await unmount();
+  expect(removeEventListener).toHaveBeenCalledWith("keydown", onKeyDown);
+  jest.restoreAllMocks();
 });
