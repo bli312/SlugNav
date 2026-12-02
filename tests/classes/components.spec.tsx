@@ -29,6 +29,7 @@ const catalog: Class = {
   id: "1",
   placeId: null,
   ownerId: null,
+  term: 2268,
   courseCode: "TEST 101",
   title: "Catalog class",
   instructor: null,
@@ -41,6 +42,42 @@ beforeEach(() => {
   api.getClasses.mockResolvedValue([{ ...catalog }]);
   api.saveClass.mockResolvedValue(undefined);
   api.removeClass.mockResolvedValue(undefined);
+});
+
+test("term selection filters both schedule views and Browse classes, with All terms restoring saved classes", async () => {
+  api.getClasses.mockResolvedValue([
+    { ...catalog, saved: true },
+    {
+      ...catalog,
+      id: "winter",
+      term: 2270,
+      title: "Winter class",
+      saved: true,
+    },
+  ]);
+  const user = userEvent.setup();
+  await render(<ClassListScreen />);
+  await screen.findByText("Catalog class");
+  expect(screen.getByText("Fall 2026")).toBeOnTheScreen();
+  expect(screen.queryByText("Winter class")).not.toBeOnTheScreen();
+  await user.press(screen.getByRole("button", { name: "Filters" }));
+  expect(screen.getByRole("radio", { name: "Fall 2026" })).toBeChecked();
+  expect(screen.queryByText("Categories")).not.toBeOnTheScreen();
+  await user.press(screen.getByRole("radio", { name: "Winter 2027" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+  for (const tab of ["Calendar view", "List view", "Browse classes"]) {
+    await user.press(screen.getByRole("tab", { name: tab }));
+    expect(screen.getByText("Winter class")).toBeOnTheScreen();
+    expect(screen.getByText("Winter 2027")).toBeOnTheScreen();
+    expect(screen.queryByText("Catalog class")).not.toBeOnTheScreen();
+  }
+  await user.press(screen.getByRole("button", { name: "Filters" }));
+  await user.press(screen.getByRole("radio", { name: "All terms" }));
+  await user.press(screen.getByRole("button", { name: "Close filters" }));
+  await user.press(screen.getByRole("tab", { name: "My schedule" }));
+  expect(screen.getByText("Catalog class")).toBeOnTheScreen();
+  expect(screen.getByText("Winter class")).toBeOnTheScreen();
+  expect(api.removeClass).not.toHaveBeenCalled();
 });
 
 test("the shared search input filters classes and clears when switching between schedule and catalog", async () => {
@@ -107,7 +144,9 @@ test("a failed class load shows an error instead of an empty schedule or catalog
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Could not load classes.",
   );
-  expect(screen.queryByText("No classes available yet.")).not.toBeOnTheScreen();
+  expect(
+    screen.queryByText("No classes available for this term."),
+  ).not.toBeOnTheScreen();
 });
 
 test("already-saved classes show a disabled Saved button and cannot send another save", async () => {
@@ -292,7 +331,9 @@ test("creating a manual class with only its name saves it in My schedule and lea
   expect(screen.getByRole("button", { name: "Remove" })).toBeEnabled();
   await user.press(screen.getByRole("tab", { name: "Browse classes" }));
   expect(screen.queryByText("My own class")).not.toBeOnTheScreen();
-  expect(screen.getByText("No classes available yet.")).toBeOnTheScreen();
+  expect(
+    screen.getByText("No classes available for this term."),
+  ).toBeOnTheScreen();
   await user.press(screen.getByRole("tab", { name: "My schedule" }));
   expect(screen.getByText("My own class")).toBeOnTheScreen();
 });

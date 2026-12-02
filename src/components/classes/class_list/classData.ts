@@ -14,8 +14,28 @@ export function matchesClass(item: Class, search: string): boolean {
     .includes(search.trim().toLowerCase());
 }
 
+// Update at the start of each quarter; importing future terms must not change the default.
+export const CURRENT_TERM = 2268; // Fall 2026
+
+export function termLabel(term: number): string {
+  const quarters: Record<number, string> = {
+    0: "Winter",
+    2: "Spring",
+    4: "Summer",
+    8: "Fall",
+  };
+  return `${quarters[term % 10]} ${2000 + Math.floor((term % 1000) / 10)}`;
+}
+
+export function classesForTerm(classes: Class[], term: number | null): Class[] {
+  return classes.filter(
+    (item) => term === null || item.ownerId !== null || item.term === term,
+  );
+}
+
 export type ClassRow = {
   id: number;
+  term: number | null;
   place_id: number | null;
   owner_id: string | null;
   code: string | null;
@@ -64,6 +84,7 @@ export function toClass(row: ClassRow): Class {
   }
   return {
     id: String(row.id),
+    term: row.term ?? null,
     placeId: row.place_id ?? null,
     ownerId: row.owner_id,
     courseCode: row.code,

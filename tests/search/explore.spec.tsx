@@ -176,6 +176,7 @@ test("Near me includes classes linked to nearby places and excludes distant or u
     ].map((item) => ({
       ...item,
       ownerId: null,
+      term: 2268,
       courseCode: null,
       instructor: null,
       saved: false,

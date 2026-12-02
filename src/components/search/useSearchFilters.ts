@@ -1,3 +1,4 @@
+import { CURRENT_TERM } from "../classes/class_list/classData";
 import { useMemo, useState } from "react";
 import type { Place } from "../places/places";
 import { nearbyPlaces, NEARBY_RADIUS_METERS } from "../places/nearby";
@@ -8,6 +9,7 @@ export default function useSearchFilters(places: Place[]) {
   const [categories, setCategories] = useState<SearchCategory[]>(
     Object.keys(searchCategories) as SearchCategory[],
   );
+  const [term, setTerm] = useState<number | null>(CURRENT_TERM);
   const [nearMe, setNearMe] = useState(false);
   const location = useUserLocation(nearMe);
   const filteredPlaces = useMemo(() => {
@@ -27,6 +29,8 @@ export default function useSearchFilters(places: Place[]) {
   return {
     categories,
     setCategories,
+    term,
+    setTerm,
     nearMe,
     setNearMe,
     location,

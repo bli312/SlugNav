@@ -58,6 +58,7 @@ beforeEach(() => {
       id: "1",
       placeId: null,
       ownerId: null,
+      term: 2268,
       courseCode: "TEST 101",
       title: "Sample Seminar",
       instructor: null,

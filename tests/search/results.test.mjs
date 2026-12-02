@@ -5,6 +5,8 @@ import { searchResults } from "../../src/components/search/searchResults.ts";
 const classes = [
   {
     id: "1",
+    ownerId: null,
+    term: 2268,
     courseCode: "TEST 101",
     title: "Field Studies",
     instructor: "Example Instructor",
@@ -12,6 +14,8 @@ const classes = [
   },
   {
     id: "2",
+    ownerId: "student",
+    term: null,
     courseCode: null,
     title: "My study group",
     instructor: null,
@@ -41,6 +45,32 @@ const places = [
     longitude: -122,
   },
 ];
+
+test("term filtering keeps manual classes and places, and defaults to Fall despite Winter imports", () => {
+  const catalog = [
+    ...classes,
+    { ...classes[0], id: "winter", term: 2270 },
+    { ...classes[0], id: "unknown", term: null },
+  ];
+  for (const [term, expected] of [
+    [undefined, ["class:1", "class:2", "place:1"]],
+    [2270, ["class:2", "class:winter", "place:1"]],
+    [2262, ["class:2", "place:1"]],
+    [null, ["class:1", "class:2", "class:winter", "class:unknown", "place:1"]],
+  ]) {
+    const results = searchResults(
+      catalog,
+      places,
+      "",
+      ["classes", "classroom"],
+      term,
+    );
+    assert.deepEqual(
+      results.map((item) => item.key),
+      expected,
+    );
+  }
+});
 
 test("class search matches real codes, titles, instructors and locations without inventing coordinates", () => {
   for (const query of [" test 101 ", "FIELD", "instructor", "sample room"]) {

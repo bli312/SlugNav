@@ -1,5 +1,10 @@
 import type { Class } from "../classes/class_list/types.ts";
-import { matchesClass } from "../classes/class_list/classData.ts";
+import {
+  classesForTerm,
+  CURRENT_TERM,
+  termLabel,
+  matchesClass,
+} from "../classes/class_list/classData.ts";
 import { placeTypes, type Place } from "../places/places.ts";
 
 export const searchCategories = {
@@ -22,11 +27,12 @@ export function searchResults(
   places: Place[],
   search: string,
   categories: SearchCategory[],
+  term: number | null = CURRENT_TERM,
 ): SearchResult[] {
   const query = search.trim().toLowerCase();
   const placesById = new Map(places.map((place) => [place.id, place]));
   const classResults = categories.includes("classes")
-    ? classes
+    ? classesForTerm(classes, term)
         .filter((item) => matchesClass(item, query))
         .map((item) => ({
           key: `class:${item.id}`,
@@ -35,6 +41,7 @@ export function searchResults(
           title: [item.courseCode, item.title].filter(Boolean).join(" · "),
           detail:
             [
+              item.term != null ? termLabel(item.term) : null,
               item.instructor,
               ...item.meetings.map((meeting) =>
                 [meeting.location ?? "Location TBA", meeting.days, meeting.time]
