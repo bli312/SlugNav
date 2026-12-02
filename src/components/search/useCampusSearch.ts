@@ -3,14 +3,31 @@ import { useFocusEffect } from "expo-router";
 import { getSupabase } from "@/lib/supabase";
 import { getClasses } from "../classes/class_list/GetClasses";
 import type { Class } from "../classes/class_list/types";
-import { getPlaces, type Place } from "../places/places";
+import {
+  getPlaceReportSummaries,
+  getPlaces,
+  type Place,
+  type PlaceReportSummary,
+} from "../places/places";
 
 export default function useCampusSearch() {
   const [classes, setClasses] = useState<Class[]>([]);
   const [places, setPlaces] = useState<Place[]>([]);
+  const [reportSummaries, setReportSummaries] = useState<
+    Record<number, PlaceReportSummary>
+  >({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const pendingAdditions = useRef<Place[] | null>(null);
+
+  const refreshReportSummaries = useCallback(async () => {
+    try {
+      const summaries = await getPlaceReportSummaries(getSupabase());
+      setReportSummaries(summaries);
+    } catch {
+      // Non-fatal: keep existing summaries.
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -22,12 +39,14 @@ export default function useCampusSearch() {
       async function load() {
         try {
           const client = getSupabase();
-          const [classRows, placeRows] = await Promise.all([
+          const [classRows, placeRows, summaryRows] = await Promise.all([
             getClasses(client),
             getPlaces(client),
+            getPlaceReportSummaries(client).catch(() => ({})),
           ]);
           if (active) {
             setClasses(classRows);
+            setReportSummaries(summaryRows);
             setPlaces([
               ...addedDuringLoad,
               ...placeRows.filter(
@@ -60,5 +79,13 @@ export default function useCampusSearch() {
       ...current.filter((item) => item.id !== place.id),
     ]);
   }
-  return { classes, places, loading, error, addPlace };
+  return {
+    classes,
+    places,
+    reportSummaries,
+    refreshReportSummaries,
+    loading,
+    error,
+    addPlace,
+  };
 }
