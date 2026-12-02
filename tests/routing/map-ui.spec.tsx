@@ -89,6 +89,7 @@ beforeEach(() => {
   jest.mocked(getClasses).mockResolvedValue([
     {
       id: "1",
+      placeId: null,
       ownerId: null,
       courseCode: "CSE 101",
       title: "Sample Course",
@@ -259,8 +260,25 @@ test("US-3.3-T-2 AC2: lets the user choose From and To through search and switch
 });
 
 test("US-3.3-T-2 AC3: requests a route between the selected endpoints and sends it to the map", async () => {
+  jest.mocked(getClasses).mockResolvedValue([
+    {
+      id: "1",
+      placeId: room.id,
+      ownerId: null,
+      courseCode: "CSE 101",
+      title: "Sample Course",
+      instructor: null,
+      meetings: [],
+      saved: false,
+    },
+  ]);
   const user = await openRoutePlanner();
-  await choosePlace(user, "To", room);
+  await user.press(screen.getByRole("button", { name: "To" }));
+  await user.type(
+    screen.getByLabelText("Search classes and places"),
+    "CSE 101",
+  );
+  await user.press(await screen.findByText("CSE 101 · Sample Course"));
   await user.press(getRouteButton());
   await waitFor(() => expect(displayedRoute()).toEqual(route.geometry));
   expect(requestRoute).toHaveBeenCalledWith(currentLocation, {

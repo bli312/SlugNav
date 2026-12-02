@@ -13,6 +13,7 @@ export interface VoteOptionDefinition {
 }
 
 export const placeVoteDefinitions: Record<PlaceType, VoteOptionDefinition[]> = {
+  building: [],
   classroom: [
     {
       key: "outlets",

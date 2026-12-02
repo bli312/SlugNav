@@ -316,9 +316,9 @@ const Locations: Location[] = [
     "101",
   ),
   createLocation(
-    "Elena Baskin Arts Building I Room 101",
+    "Elena Baskin Arts Building I Room 200",
     "Elena Baskin Arts I200",
-    BuildingName.ElenaBaskinH,
+    BuildingName.ElenaBaskinI,
     "200",
   ),
   createLocation(

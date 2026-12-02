@@ -59,6 +59,7 @@ beforeEach(() => {
   classes.getClasses.mockResolvedValue([
     {
       id: "1",
+      placeId: null,
       ownerId: null,
       courseCode: "TEST 101",
       title: "Field Studies",
@@ -83,7 +84,7 @@ test("home search uses database results, filters categories and opens the select
   await user.press(screen.getByRole("checkbox", { name: "Classrooms" }));
   await user.press(screen.getByRole("button", { name: "Close filters" }));
   expect(screen.queryByText("Sample Room")).not.toBeOnTheScreen();
-  await user.press(screen.getByRole("button", { name: "Filters (3/4)" }));
+  await user.press(screen.getByRole("button", { name: "Filters (4/5)" }));
   await user.press(screen.getByRole("checkbox", { name: "Classrooms" }));
   await user.press(screen.getByRole("button", { name: "Close filters" }));
   await user.clear(screen.getByLabelText("Search classes and places"));
@@ -133,17 +134,65 @@ test("Select all restores results after every category is turned off", async () 
   await screen.findByText("3 results");
   await user.press(screen.getByRole("button", { name: "Filters" }));
   expect(screen.getByRole("button", { name: "Select all" })).toBeDisabled();
-  for (const name of ["Classes", "Classrooms", "Water fountains", "Bathrooms"]) {
+  for (const name of [
+    "Classes",
+    "Classrooms",
+    "Buildings",
+    "Water fountains",
+    "Bathrooms",
+  ]) {
     await user.press(screen.getByRole("checkbox", { name }));
   }
   await user.press(screen.getByRole("button", { name: "Close filters" }));
   expect(screen.getByText("No matching results.")).toBeOnTheScreen();
-  await user.press(screen.getByRole("button", { name: "Filters (0/4)" }));
+  await user.press(screen.getByRole("button", { name: "Filters (0/5)" }));
   await user.press(screen.getByRole("button", { name: "Select all" }));
   await user.press(screen.getByRole("button", { name: "Close filters" }));
   expect(screen.getByText("Sample Room")).toBeOnTheScreen();
   expect(screen.getByText("Sample Fountain")).toBeOnTheScreen();
   expect(screen.getByText("TEST 101 · Field Studies")).toBeOnTheScreen();
+});
+
+test("a class with a building fallback opens that building on the map and in feedback", async () => {
+  const building: placesApi.Place = {
+    ...room,
+    name: "Sample Building",
+    type: "building",
+  };
+  places.getPlaces.mockResolvedValue([building]);
+  classes.getClasses.mockResolvedValue([
+    {
+      id: "1",
+      placeId: building.id,
+      ownerId: null,
+      courseCode: "TEST 101",
+      title: "Field Studies",
+      instructor: null,
+      saved: false,
+      meetings: [{ location: "Sample 141", days: "Mon", time: "09:00–10:00" }],
+    },
+  ]);
+  const user = userEvent.setup();
+  await render(<CampusSearch />);
+  await user.type(
+    screen.getByLabelText("Search classes and places"),
+    "TEST 101",
+  );
+  await user.press(await screen.findByText("TEST 101 · Field Studies"));
+  expect(screen.getByTestId("map").props.source.html).toContain(
+    "L.marker([37, -122])",
+  );
+  expect(screen.getByTestId("map").props.source.html).toContain(
+    "Sample Building",
+  );
+  await user.press(
+    screen.getByRole("button", {
+      name: "Feedback & Votes for Sample Building",
+    }),
+  );
+  expect(
+    screen.getByRole("button", { name: "Close feedback modal" }),
+  ).toBeOnTheScreen();
 });
 
 test.each(["before", "after"])(

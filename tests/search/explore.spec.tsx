@@ -165,6 +165,33 @@ test("Near me does not fall back to distant results when nothing is nearby", asy
   expect(await screen.findByText("No matching results.")).toBeOnTheScreen();
 });
 
+test("Near me includes classes linked to nearby places and excludes distant or unmapped classes", async () => {
+  const distantBuilding: placesApi.Place = { ...farBathroom, type: "building" };
+  jest.mocked(placesApi.getPlaces).mockResolvedValue([room, distantBuilding]);
+  jest.mocked(classesApi.getClasses).mockResolvedValue(
+    [
+      { id: "1", title: "Nearby course", placeId: room.id },
+      { id: "2", title: "Distant course", placeId: distantBuilding.id },
+      { id: "3", title: "Unmapped course", placeId: null },
+    ].map((item) => ({
+      ...item,
+      ownerId: null,
+      courseCode: null,
+      instructor: null,
+      saved: false,
+      meetings: [],
+    })),
+  );
+  allowLocation(37, -122);
+  const user = userEvent.setup();
+  await render(<CampusSearch />);
+  await nearMe(user);
+  await user.type(screen.getByLabelText("Search classes and places"), "course");
+  expect(await screen.findByText("Nearby course")).toBeOnTheScreen();
+  expect(screen.queryByText("Distant course")).not.toBeOnTheScreen();
+  expect(screen.queryByText("Unmapped course")).not.toBeOnTheScreen();
+});
+
 test("denied location access explains how to switch back to All places", async () => {
   const user = userEvent.setup();
   location.requestForegroundPermissionsAsync.mockResolvedValue({

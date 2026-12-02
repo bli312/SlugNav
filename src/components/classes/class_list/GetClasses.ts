@@ -10,7 +10,7 @@ export async function getClasses(client: SupabaseClient): Promise<Class[]> {
     const { data, error } = await client
       .from("classes")
       .select(
-        "id, owner_id, code, name, instructor_name, location, day_and_time, class_meetings(id, days_of_week, start_time, end_time, location_text), user_classes(user_id)",
+        "id, place_id, owner_id, code, name, instructor_name, location, day_and_time, class_meetings(id, days_of_week, start_time, end_time, location_text), user_classes(user_id)",
       )
       .order("code")
       .order("id")

@@ -5,6 +5,7 @@ import { placeTypes, type Place } from "../places/places.ts";
 export const searchCategories = {
   classes: "Classes",
   classroom: "Classrooms",
+  building: "Buildings",
   water_fountain: "Water fountains",
   bathroom: "Bathrooms",
 } as const;
@@ -23,11 +24,14 @@ export function searchResults(
   categories: SearchCategory[],
 ): SearchResult[] {
   const query = search.trim().toLowerCase();
+  const placesById = new Map(places.map((place) => [place.id, place]));
   const classResults = categories.includes("classes")
     ? classes
         .filter((item) => matchesClass(item, query))
         .map((item) => ({
           key: `class:${item.id}`,
+          place:
+            item.placeId == null ? undefined : placesById.get(item.placeId),
           title: [item.courseCode, item.title].filter(Boolean).join(" · "),
           detail:
             [

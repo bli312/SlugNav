@@ -74,12 +74,8 @@ const Rooms: Room[] = [
   // MISSING Digital Arts Room 243
   // MISSING Digital Arts Room 308
   // MISSING Earth and Marine Room A176
-  createRoom(
-    findBuildingByName(BuildingName.EarthMarines),
-    "B206",
-    36.99793187439674,
-    -122.05679914153552,
-  ),
+  // B206 previously duplicated Classroom Unit 002's coordinates. Use its building
+  // until the room's coordinates are verified: https://classrooms.ucsc.edu/ems206/
   // MISSING Earth and Marine Room B210
   // MISSING Earth and Marine Room B214
   // MISSING Earth and Marine Room D226

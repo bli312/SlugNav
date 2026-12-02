@@ -6,6 +6,7 @@ export type ClassMeeting = {
 
 export type Class = {
   id: string;
+  placeId: number | null;
   ownerId: string | null;
   courseCode: string | null;
   title: string;

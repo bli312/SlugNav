@@ -3,6 +3,7 @@ import { isMapLocation, type MapLocation } from "../leaflet/mapLocation.ts";
 
 export const placeTypes = {
   classroom: "Classroom",
+  building: "Building",
   bathroom: "Bathroom",
   water_fountain: "Water fountain",
 } as const;
