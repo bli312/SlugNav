@@ -1367,3 +1367,168 @@ test("US-4.10-T-2 AC9: protects appeal privacy, second removal penalties, undo a
   // Only 2 open pending reports (closed one excluded), not 3!
   assert.equal(Number(flagSummaries[0].total_reports), 2);
 });
+
+test("US-4.10-T-2 AC10: upgrade from PR #163 restores the right item, rollback to PR #163 Undos cleanly, and dismiss/remove ignores closed pending reports", async () => {
+  // 1. Upgrade from #163 -> #164 with swapped action_id vs target_id restores the right place
+  const upgradeDb = new PGlite();
+  await upgradeDb.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as
+      $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    create function auth.jwt() returns jsonb language sql stable as
+      $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+    grant usage on schema auth to anon, authenticated;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text not null, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text references storage.buckets(id), name text not null, owner uuid default auth.uid(), unique (bucket_id, name));
+    create function storage.foldername(name text) returns text[] language sql immutable as $$ select array[]::text[] $$;
+    grant usage on schema storage to anon, authenticated;
+  `);
+  for (const m of [
+    "migrations/20261103000000_places.sql",
+    "migrations/20261104000000_place_feedback.sql",
+    "migrations/20261113000000_place_photos.sql",
+    "migrations/20261117000000_leaderboard.sql",
+    "migrations/20261201000000_points_caps_and_comment_threading.sql",
+    "migrations/20261201010000_flagged_pins_roles_and_moderation.sql",
+  ]) {
+    await upgradeDb.exec(await sql(m));
+  }
+  await upgradeDb.query(
+    "insert into auth.users values ($1), ($2), ($3)",
+    [devId, studentId, reporterId],
+  );
+  await upgradeDb.query(
+    "insert into public.moderators (email, role) values ('dpham26@ucsc.edu', 'developer')",
+  );
+
+  const asUpgradeUser = async (id, email) => {
+    await upgradeDb.exec("reset role; set role authenticated");
+    await upgradeDb.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
+    await upgradeDb.query("select set_config('request.jwt.claims', $1, false)", [
+      JSON.stringify({ sub: id, email }),
+    ]);
+  };
+
+  await asUpgradeUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [p1],
+  } = await upgradeDb.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Upgrade Place 1', 'bathroom', 37.0, -122.06) returning id",
+  );
+  await asUpgradeUser(reporterId, "reporter@ucsc.edu");
+  const {
+    rows: [p2],
+  } = await upgradeDb.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Upgrade Place 2', 'bathroom', 37.01, -122.06) returning id",
+  );
+
+  // Under #163, remove Place 2 FIRST (action_id=1, target_id=2) and Place 1 SECOND (action_id=2, target_id=1)
+  await asUpgradeUser(devId, "dpham26@ucsc.edu");
+  await upgradeDb.query("select public.moderate_remove_place($1)", [p2.id]);
+  await upgradeDb.query("select public.moderate_remove_place($1)", [p1.id]);
+
+  // Apply PR #164 migration (backfills bare target IDs -> 'action:<id>')
+  await upgradeDb.exec("reset role");
+  await upgradeDb.exec(
+    await sql("migrations/20261201020000_appeals_threads_and_moderator_privacy.sql"),
+  );
+
+  // Appeal Place 2's penalty and approve -> Place 2 MUST be restored, Place 1 MUST stay deleted!
+  await asUpgradeUser(reporterId, "reporter@ucsc.edu");
+  const {
+    rows: [p2Penalty],
+  } = await upgradeDb.query(
+    "select id from public.user_points where user_id = $1 and reference_type = 'place_penalty'",
+    [reporterId],
+  );
+  const {
+    rows: [{ submit_point_appeal: upgradeAppealId }],
+  } = await upgradeDb.query("select public.submit_point_appeal($1, 'Place 2 is real!')", [
+    p2Penalty.id,
+  ]);
+
+  await asUpgradeUser(devId, "dpham26@ucsc.edu");
+  await upgradeDb.query("select public.review_point_appeal($1, 'approved', 'Verified')", [
+    upgradeAppealId,
+  ]);
+  const { rows: placeStates } = await upgradeDb.query(
+    "select id, deleted_at from public.places where id in ($1, $2) order by id asc",
+    [p1.id, p2.id],
+  );
+  assert.ok(placeStates[0].deleted_at !== null); // Place 1 stays deleted
+  assert.equal(placeStates[1].deleted_at, null); // Place 2 restored
+
+  // 2. Remove under #164, roll back to #163, Undo under #163 removes penalty cleanly!
+  await asUpgradeUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [p3],
+  } = await upgradeDb.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Rollback Spot', 'bathroom', 37.02, -122.06) returning id",
+  );
+  await asUpgradeUser(devId, "dpham26@ucsc.edu");
+  await upgradeDb.query("select public.moderate_remove_place($1)", [p3.id]);
+
+  // 3. Also test closing a pending report and dismissing a new report does NOT update the closed report
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [isoPlace],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Closed Thread Isolation', 'bathroom', 37.07, -122.06) returning id",
+  );
+  const targetIsoPlaceId = isoPlace.id;
+  await asUser(reporterId, "reporter@ucsc.edu");
+  const {
+    rows: [closedFirstReport],
+  } = await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'closed') returning id",
+    [targetIsoPlaceId],
+  );
+  await asUser(devId, "dpham26@ucsc.edu");
+  await db.query("select public.close_report('place', $1)", [closedFirstReport.id]);
+  await asUser(reporterId, "reporter@ucsc.edu");
+  const {
+    rows: [openSecondReport],
+  } = await db.query(
+    "insert into public.place_reports (place_id, reason) values ($1, 'inaccurate') returning id",
+    [targetIsoPlaceId],
+  );
+  await asUser(devId, "dpham26@ucsc.edu");
+  await db.query("select public.moderate_dismiss_place_reports($1, 'Dismissed new report only')", [
+    targetIsoPlaceId,
+  ]);
+  await asUser(reporterId, "reporter@ucsc.edu");
+  const { rows: twoRepRows } = await db.query(
+    "select id, status, moderation_reply from public.place_reports where id in ($1, $2) order by id asc",
+    [closedFirstReport.id, openSecondReport.id],
+  );
+  assert.equal(twoRepRows[0].status, "pending");
+  assert.equal(twoRepRows[0].moderation_reply, null);
+  assert.equal(twoRepRows[1].status, "dismissed");
+  assert.equal(twoRepRows[1].moderation_reply, "Dismissed new report only");
+
+  // Complete rollback check on upgradeDb (#164 -> #163) and run #163 Undo for p3
+  await upgradeDb.exec("reset role");
+  await upgradeDb.exec(
+    await sql("rollbacks/20261201020000_appeals_threads_and_moderator_privacy.rollback.sql"),
+  );
+  await asUpgradeUser(devId, "dpham26@ucsc.edu");
+  const { rows: p3History } = await upgradeDb.query(
+    "select id from public.get_moderation_history('all', 20) where target_id = $1",
+    [p3.id],
+  );
+  await upgradeDb.query("select public.undo_moderation_action($1)", [p3History[0].id]);
+  const { rows: [p3AfterUndo] } = await upgradeDb.query(
+    "select deleted_at from public.places where id = $1",
+    [p3.id],
+  );
+  assert.equal(p3AfterUndo.deleted_at, null);
+  const { rows: p3PenaltiesRemaining } = await upgradeDb.query(
+    "select id from public.user_points where user_id = $1 and reference_type = 'place_penalty' and reference_id = $2",
+    [studentId, String(p3.id)],
+  );
+  assert.equal(p3PenaltiesRemaining.length, 0);
+  await upgradeDb.close();
+});

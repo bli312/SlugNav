@@ -27,6 +27,33 @@ drop table if exists public.appeal_messages cascade;
 drop policy if exists point_appeals_read on public.point_appeals;
 drop table if exists public.point_appeals cascade;
 
+-- Remap PR 3 explicit 'action:<id>' penalty references back to PR 2 target_id strings before restoring PR 2 Undo
+update public.user_points up
+set reference_id = mapped.target_id_text
+from (
+  select distinct on (u.user_id, u.reference_type, ma.target_id)
+    u.id as point_id,
+    ma.target_id::text as target_id_text
+  from public.user_points u
+  join public.moderation_actions ma
+    on u.reference_id = 'action:' || ma.id::text
+   and ma.target_type = case u.reference_type
+     when 'place_penalty' then 'place'
+     when 'comment_penalty' then 'comment'
+     when 'photo_penalty' then 'photo'
+   end
+  where u.reference_type in ('place_penalty', 'comment_penalty', 'photo_penalty')
+  order by u.user_id, u.reference_type, ma.target_id, (ma.undone_at is null) desc, ma.id desc
+) mapped
+where up.id = mapped.point_id
+  and not exists (
+    select 1
+    from public.user_points existing
+    where existing.user_id = up.user_id
+      and existing.reference_type = up.reference_type
+      and existing.reference_id = mapped.target_id_text
+  );
+
 -- 3. Drop 2-arg moderation RPCs and restore PR 2 signatures
 drop function if exists public.moderate_dismiss_photo_reports(bigint, text);
 drop function if exists public.moderate_remove_photo(bigint, text);
