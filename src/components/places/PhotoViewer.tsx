@@ -1,7 +1,17 @@
-import React from "react";
-import { Image, Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useMemo } from "react";
+import {
+  Modal,
+  PanResponder,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
+import PhotoViewerImage from "./PhotoViewerImage";
 import type { PlacePhoto } from "./photos";
+import { keyStep, stepIndex, swipeStep } from "./photoViewerInput";
 
 type Props = {
   photos: PlacePhoto[];
@@ -21,31 +31,71 @@ export default function PhotoViewer({
   onClose,
 }: Props) {
   const photo = index === null ? undefined : photos[index];
+  const open = index !== null && photo !== undefined;
+
+  // On the web, the left and right arrow keys move between photos.
+  useEffect(() => {
+    if (!open || index === null || Platform.OS !== "web") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const next = stepIndex(index, photos.length, keyStep(event.key));
+      if (next !== index) onIndexChange(next);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, index, photos.length, onIndexChange]);
+
+  // Swiping the photo sideways (a finger, or a mouse drag on the web) moves
+  // between photos; taps still reach the photo and buttons.
+  const swipeHandlers = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dx) > 10 &&
+          Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onPanResponderRelease: (_event, gesture) => {
+          if (index === null) return;
+          const step = swipeStep(gesture.dx, gesture.dy);
+          const next = stepIndex(index, photos.length, step);
+          if (next !== index) onIndexChange(next);
+        },
+      }).panHandlers,
+    [index, photos.length, onIndexChange],
+  );
+
   if (index === null || !photo) return null;
   const position = `${index + 1} of ${photos.length}`;
 
   return (
     <Modal visible animationType="fade" onRequestClose={onClose}>
       <View style={styles.screen}>
-        <Image
-          accessibilityLabel={`Photo ${position} of ${placeName}`}
-          source={{ uri: photo.url }}
-          resizeMode="contain"
-          style={styles.image}
+        {/* Behind the content, so it never takes gestures from the photo:
+            taps on the dark area fall through to it and close the viewer. */}
+        <Pressable
+          testID="photo-viewer-backdrop"
+          accessible={false}
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
         />
-        <Text style={styles.position}>{position}</Text>
-        <View style={styles.controls}>
-          <ViewerButton
-            label="Previous"
-            disabled={index === 0}
-            onPress={() => onIndexChange(index - 1)}
+        <View pointerEvents="box-none" style={styles.content}>
+          <PhotoViewerImage
+            uri={photo.url}
+            label={`Photo ${position} of ${placeName}`}
+            swipeHandlers={swipeHandlers}
           />
-          <ViewerButton label="Close" onPress={onClose} />
-          <ViewerButton
-            label="Next"
-            disabled={index === photos.length - 1}
-            onPress={() => onIndexChange(index + 1)}
-          />
+          <Text style={styles.position}>{position}</Text>
+          <View style={styles.controls}>
+            <ViewerButton
+              label="Previous"
+              disabled={index === 0}
+              onPress={() => onIndexChange(index - 1)}
+            />
+            <ViewerButton label="Close" onPress={onClose} />
+            <ViewerButton
+              label="Next"
+              disabled={index === photos.length - 1}
+              onPress={() => onIndexChange(index + 1)}
+            />
+          </View>
         </View>
       </View>
     </Modal>
@@ -75,8 +125,14 @@ function ViewerButton({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#000", padding: 12, gap: 12 },
-  image: { flex: 1, width: "100%" },
+  screen: {
+    flex: 1,
+    backgroundColor: "#000",
+    padding: 12,
+    alignItems: "center",
+  },
+  // Narrower than wide screens, so there is dark space to click on the sides.
+  content: { flex: 1, width: "100%", maxWidth: 960, gap: 12 },
   position: { color: "#FFFFFF", textAlign: "center", fontSize: 15 },
   controls: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   button: {

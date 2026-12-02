@@ -1,11 +1,13 @@
 import React, { useState } from "react";
 import { expect, jest, test } from "@jest/globals";
 import {
+  act,
   fireEvent,
   render,
   screen,
   userEvent,
 } from "@testing-library/react-native";
+import { PanResponder, Platform } from "react-native";
 
 import PhotoViewer from "../../src/components/places/PhotoViewer";
 import type { PlacePhoto } from "../../src/components/places/photos";
@@ -100,8 +102,103 @@ test("US-4.1-T-2 Close and the device back button both close the viewer", async 
 
   await rerender(<Viewer key="again" start={0} onClose={onClose} />);
   // React Native calls onRequestClose for the Android back button and Escape.
-  // The event reaches the viewer's Modal from inside it.
-  await fireEvent(shownPhoto(), "requestClose");
+  // The event reaches the viewer's Modal from inside it (the backdrop is a
+  // direct child, so it isn't blocked by the pass-through content layers).
+  await fireEvent(screen.getByTestId("photo-viewer-backdrop"), "requestClose");
   expect(onClose).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("1 of 3")).not.toBeOnTheScreen();
+});
+
+test("on the web, the right and left arrow keys move between photos", async () => {
+  // Pretend to run in a browser and capture the viewer's keydown listener.
+  jest.replaceProperty(Platform, "OS", "web");
+  let onKeyDown: ((event: { key: string }) => void) | undefined;
+  const removeEventListener = jest.fn();
+  Object.assign(window, {
+    addEventListener: jest.fn((type: string, handler: typeof onKeyDown) => {
+      if (type === "keydown") onKeyDown = handler;
+    }),
+    removeEventListener,
+  });
+
+  const { unmount } = await render(<Viewer start={0} />);
+  await act(async () => onKeyDown?.({ key: "ArrowRight" }));
+  expect(screen.getByText("2 of 3")).toBeOnTheScreen();
+  await act(async () => onKeyDown?.({ key: "ArrowLeft" }));
+  await act(async () => onKeyDown?.({ key: "ArrowLeft" }));
+  expect(screen.getByText("1 of 3")).toBeOnTheScreen();
+  await act(async () => onKeyDown?.({ key: "Enter" }));
+  expect(screen.getByText("1 of 3")).toBeOnTheScreen();
+
+  await unmount();
+  expect(removeEventListener).toHaveBeenCalledWith("keydown", onKeyDown);
+  jest.restoreAllMocks();
+});
+
+test("clicking the dark area around the photo closes the viewer, but clicking the photo doesn't", async () => {
+  const user = userEvent.setup();
+  const onClose = jest.fn();
+  await render(<Viewer start={0} onClose={onClose} />);
+  await user.press(shownPhoto());
+  expect(onClose).not.toHaveBeenCalled();
+  expect(screen.getByText("1 of 3")).toBeOnTheScreen();
+
+  await user.press(screen.getByTestId("photo-viewer-backdrop"));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("1 of 3")).not.toBeOnTheScreen();
+});
+
+test("swiping the photo left shows the next photo and right the previous", async () => {
+  // Capture the viewer's swipe settings; a real gesture needs a touch screen.
+  const created: Parameters<typeof PanResponder.create>[0][] = [];
+  const realCreate = PanResponder.create;
+  jest.spyOn(PanResponder, "create").mockImplementation((config) => {
+    created.push(config);
+    return realCreate(config);
+  });
+  const swipe = async (dx: number, dy = 0) => {
+    const latest = created.at(-1)!;
+    const gesture = { dx, dy } as Parameters<
+      NonNullable<typeof latest.onPanResponderRelease>
+    >[1];
+    const event = {} as Parameters<
+      NonNullable<typeof latest.onPanResponderRelease>
+    >[0];
+    expect(latest.onMoveShouldSetPanResponder?.(event, gesture)).toBe(
+      Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy),
+    );
+    await act(async () => latest.onPanResponderRelease?.(event, gesture));
+  };
+
+  await render(<Viewer start={0} />);
+  await swipe(-80);
+  expect(screen.getByText("2 of 3")).toBeOnTheScreen();
+  await swipe(-80);
+  await swipe(-80);
+  expect(screen.getByText("3 of 3")).toBeOnTheScreen();
+  await swipe(80);
+  expect(screen.getByText("2 of 3")).toBeOnTheScreen();
+  await swipe(20, 90);
+  expect(screen.getByText("2 of 3")).toBeOnTheScreen();
+  jest.restoreAllMocks();
+});
+
+test("nothing around the photo can take a touch or drag before the photo's swipe handler", async () => {
+  await render(<Viewer start={0} />);
+  const swipeArea = screen.getByTestId("photo-swipe-area");
+  expect(swipeArea.props.onMoveShouldSetResponder).toEqual(
+    expect.any(Function),
+  );
+  // A pressable ancestor would claim the touch first (this broke web dragging).
+  for (let parent = swipeArea.parent; parent; parent = parent.parent) {
+    expect(parent.props.onStartShouldSetResponder).toBeUndefined();
+    expect(parent.props.onMoveShouldSetResponder).toBeUndefined();
+  }
+  // The backdrop is a sibling behind the content, not a wrapper around it.
+  const backdrop = screen.getByTestId("photo-viewer-backdrop");
+  let wrapsPhoto = false;
+  for (let parent = swipeArea.parent; parent; parent = parent.parent) {
+    if (parent === backdrop) wrapsPhoto = true;
+  }
+  expect(wrapsPhoto).toBe(false);
 });
