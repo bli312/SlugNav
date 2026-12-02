@@ -1,6 +1,11 @@
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
-import { classReminderPrefix, type WeeklyReminder } from "./class-reminders";
+import {
+  campusTimeZone,
+  classReminderPrefix,
+  toDeviceWeeklyReminder,
+  type WeeklyReminder,
+} from "./class-reminders";
 import { channelId, prepareNotifications } from "./notifications";
 
 function matches(
@@ -8,18 +13,21 @@ function matches(
   reminder: WeeklyReminder,
 ) {
   const trigger = request.trigger;
-  // iOS returns calendar date components even when registered with a weekly input.
+  // Older iOS rules have no time zone and must be replaced once.
   let components:
     { weekday?: number; hour?: number; minute?: number } | undefined;
   if (trigger && "type" in trigger) {
-    if (trigger.type === "weekly") components = trigger;
+    if (Platform.OS === "android" && trigger.type === "weekly")
+      components = trigger;
     else if (
       trigger.type === "calendar" &&
       trigger.repeats &&
       "dateComponents" in trigger
-    )
-      components =
-        trigger.dateComponents as Notifications.CalendarNotificationTrigger["dateComponents"];
+    ) {
+      const calendar = trigger as Notifications.CalendarNotificationTrigger;
+      if (calendar.dateComponents.timeZone === campusTimeZone)
+        components = calendar.dateComponents;
+    }
   }
   return (
     components?.weekday === reminder.weekday &&
@@ -68,9 +76,12 @@ async function reconcile(reminders: WeeklyReminder[]): Promise<void> {
   if (Platform.OS === "web") return;
   await prepareNotifications();
   const pending = await Notifications.getAllScheduledNotificationsAsync();
-  const wanted = new Map(
-    reminders.map((reminder) => [reminder.identifier, reminder]),
-  );
+  const now = new Date();
+  const rules =
+    Platform.OS === "android"
+      ? reminders.map((reminder) => toDeviceWeeklyReminder(reminder, now))
+      : reminders;
+  const wanted = new Map(rules.map((rule) => [rule.identifier, rule]));
   const unchanged = new Set<string>();
   for (const request of pending) {
     if (!request.identifier.startsWith(classReminderPrefix)) continue;
@@ -80,17 +91,25 @@ async function reconcile(reminders: WeeklyReminder[]): Promise<void> {
     else
       await Notifications.cancelScheduledNotificationAsync(request.identifier);
   }
-  for (const reminder of reminders) {
+  for (const reminder of rules) {
     if (unchanged.has(reminder.identifier)) continue;
     await Notifications.scheduleNotificationAsync({
       identifier: reminder.identifier,
       content: { title: reminder.title, body: reminder.body, sound: "default" },
       trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
         weekday: reminder.weekday,
         hour: reminder.hour,
         minute: reminder.minute,
-        ...(Platform.OS === "android" ? { channelId } : {}),
+        ...(Platform.OS === "ios"
+          ? {
+              type: Notifications.SchedulableTriggerInputTypes.CALENDAR,
+              timezone: campusTimeZone,
+              repeats: true,
+            }
+          : {
+              type: Notifications.SchedulableTriggerInputTypes.WEEKLY,
+              channelId,
+            }),
       },
     });
   }

@@ -11,7 +11,7 @@ export type NativeRequest = {
     minute?: number;
     repeats?: boolean;
     channelId?: string;
-    dateComponents?: { weekday?: number; hour?: number; minute?: number };
+    timezone?: string;
   };
 };
 type PreferenceRow = {
@@ -47,7 +47,7 @@ export const pending = new Map<string, NativeRequest>();
 export const notifications = {
   AndroidImportance: { HIGH: 4 },
   IosAuthorizationStatus: { PROVISIONAL: 3 },
-  SchedulableTriggerInputTypes: { WEEKLY: "weekly" },
+  SchedulableTriggerInputTypes: { WEEKLY: "weekly", CALENDAR: "calendar" },
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),
   setNotificationChannelAsync: jest.fn(),
@@ -62,8 +62,20 @@ export function resetDevice() {
   notifications.getPermissionsAsync.mockResolvedValue(allowed);
   notifications.requestPermissionsAsync.mockResolvedValue(allowed);
   notifications.setNotificationChannelAsync.mockResolvedValue(null);
-  notifications.getAllScheduledNotificationsAsync.mockImplementation(
-    async () => [...pending.values()],
+  notifications.getAllScheduledNotificationsAsync.mockImplementation(async () =>
+    [...pending.values()].map((request) => {
+      if (request.trigger?.type !== "calendar") return request;
+      // Expo returns iOS calendar inputs as nested date components.
+      const { type, repeats, timezone, ...fields } = request.trigger;
+      return {
+        ...request,
+        trigger: {
+          type,
+          repeats,
+          dateComponents: { ...fields, timeZone: timezone },
+        },
+      };
+    }),
   );
   notifications.scheduleNotificationAsync.mockImplementation(
     async (request: NativeRequest) => {

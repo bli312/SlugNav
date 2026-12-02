@@ -122,8 +122,10 @@ export default function SettingsScreen() {
       </Text>
       <Text style={typography.detail}>
         Reminders repeat weekly, including breaks, until you change your
-        schedule or turn them off. Keep your phone on Pacific time for UCSC
-        classes. Your phone's notification settings may delay or silence alerts.
+        schedule or turn them off. Class times are Pacific.
+        {Platform.OS === "android" &&
+          " Reopen SlugNav after a time zone or daylight saving change to refresh reminders."}{" "}
+        Your phone's notification settings may delay or silence alerts.
       </Text>
     </ScrollView>
   );

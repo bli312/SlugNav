@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   buildWeeklyReminders,
   getReminderClasses,
+  toDeviceWeeklyReminder,
 } from "../../src/lib/class-reminders.ts";
 
 const course = {
@@ -177,4 +178,35 @@ test("US-4.2-T-1 AC8: notification text uses class code or name and singular min
   const [rule] = buildWeeklyReminders([{ ...course, code: null }], 1, "alice");
   assert.equal(rule.title, "Class reminder");
   assert.equal(rule.body, "Software Engineering starts in 1 minute.");
+});
+
+test("Android expresses the next Pacific reminder in the device's time zone", () => {
+  const original = process.env.TZ;
+  const afternoon = {
+    ...course,
+    class_meetings: [{ id: 10, days_of_week: [1], start_time: "15:00:00" }],
+  };
+  const [monday] = buildWeeklyReminders([afternoon], 30, "alice");
+  try {
+    for (const [zone, date, weekday, hour, minute] of [
+      ["America/New_York", "2026-01-09", 2, 17, 30],
+      ["America/New_York", "2026-07-10", 2, 17, 30],
+      ["America/Los_Angeles", "2026-07-10", 2, 14, 30],
+      ["Asia/Kolkata", "2026-01-09", 3, 4, 0],
+      // Friday before the Pacific DST change; UTC does not change clocks.
+      ["UTC", "2026-03-06", 2, 21, 30],
+      ["UTC", "2026-10-30", 2, 22, 30],
+    ]) {
+      process.env.TZ = zone;
+      assert.deepEqual(toDeviceWeeklyReminder(monday, new Date(date)), {
+        ...monday,
+        weekday,
+        hour,
+        minute,
+      });
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
 });
