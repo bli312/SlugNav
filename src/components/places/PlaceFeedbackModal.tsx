@@ -27,7 +27,13 @@ import {
   type PlaceFeedback,
   type ReportReason,
 } from "./feedback";
-import { placeTypes, type Place } from "./places";
+import {
+  formatPlaceReportSummary,
+  placeTypes,
+  REPORT_WARNING_THRESHOLD,
+  type Place,
+  type PlaceReportSummary,
+} from "./places";
 import PlacePhotos from "./PlacePhotos";
 import DisplayNameEditor from "../leaderboard/DisplayNameEditor";
 import {
@@ -39,14 +45,18 @@ import { PointsToastView, usePointsToast } from "../leaderboard/PointsToast";
 
 interface PlaceFeedbackModalProps {
   place: Place | null;
+  reportSummary?: PlaceReportSummary;
   visible: boolean;
   onClose: () => void;
+  onReportSubmitted?: () => void;
 }
 
 export default function PlaceFeedbackModal({
   place,
+  reportSummary,
   visible,
   onClose,
+  onReportSubmitted,
 }: PlaceFeedbackModalProps) {
   const auth = useOptionalAuth();
   const userId = auth?.session?.user?.id;
@@ -282,12 +292,17 @@ export default function PlaceFeedbackModal({
       await submitReport(getSupabase(), place.id, reportReason, reportDetails);
       setShowReportForm(false);
       setFeedback((prev) => (prev ? { ...prev, hasReported: true } : prev));
+      onReportSubmitted?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Report failed.");
     } finally {
       setSubmittingReport(false);
     }
   }
+
+  const isFlaggedPlace =
+    Boolean(reportSummary) &&
+    reportSummary!.totalReports >= REPORT_WARNING_THRESHOLD;
 
   return (
     <Sheet
@@ -298,6 +313,13 @@ export default function PlaceFeedbackModal({
       onClose={onClose}
       footer={<PointsToastView />}
     >
+      {isFlaggedPlace && (
+        <View style={styles.warningBanner}>
+          <Text accessibilityRole="alert" style={styles.warningBannerText}>
+            {formatPlaceReportSummary(reportSummary!)}
+          </Text>
+        </View>
+      )}
       {error && (
         <Text accessibilityRole="alert" style={styles.errorText}>
           {error}
@@ -617,6 +639,19 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   reportActions: { flexDirection: "row", gap: 8, justifyContent: "flex-end" },
+  warningBanner: {
+    backgroundColor: "#FDECEC",
+    borderColor: colors.error,
+    borderWidth: 1,
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 8,
+  },
+  warningBannerText: {
+    ...typography.detail,
+    color: colors.error,
+    fontWeight: "600",
+  },
   nameSection: {
     paddingBottom: 8,
     borderBottomWidth: 1,

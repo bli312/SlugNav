@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 import Button from "../ui/Button";
 import PlaceFeedbackModal from "../places/PlaceFeedbackModal";
@@ -13,8 +13,20 @@ import RoutePlanner from "../routing/RoutePlanner";
 import type { RouteField } from "../routing/useRoutePlanner";
 import type { WalkingRoute } from "../../lib/walkingRoute";
 
-export default function CampusSearch() {
-  const { classes, places, loading, error, addPlace } = useCampusSearch();
+type Props = {
+  initialPlaceId?: number;
+};
+
+export default function CampusSearch({ initialPlaceId }: Props = {}) {
+  const {
+    classes,
+    places,
+    reportSummaries,
+    refreshReportSummaries,
+    loading,
+    error,
+    addPlace,
+  } = useCampusSearch();
   const filters = useSearchFilters(places);
   const [search, setSearch] = useState("");
   const [resultsOpen, setResultsOpen] = useState(false);
@@ -23,12 +35,36 @@ export default function CampusSearch() {
   const [routePlannerVisible, setRoutePlannerVisible] = useState(false);
   const [routeField, setRouteField] = useState<RouteField | null>(null);
   const [route, setRoute] = useState<WalkingRoute | null>(null);
+  const handledInitialPlaceRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    if (!initialPlaceId) {
+      handledInitialPlaceRef.current = undefined;
+      return;
+    }
+    if (handledInitialPlaceRef.current === initialPlaceId) return;
+    const match = places.find((p) => p.id === initialPlaceId);
+    if (match) {
+      handledInitialPlaceRef.current = initialPlaceId;
+      setResultsOpen(false);
+      setRoutePlannerVisible(false);
+      setSelectedPlace(match);
+    }
+  }, [initialPlaceId, places]);
+  const selectedReportSummary = selectedPlace
+    ? reportSummaries[selectedPlace.id]
+    : undefined;
   const markers = useMemo(
     () =>
       selectedPlace
-        ? [{ ...placeToMarker(selectedPlace), openPopup: true }]
+        ? [
+            {
+              ...placeToMarker(selectedPlace, selectedReportSummary),
+              openPopup: true,
+            },
+          ]
         : [],
-    [selectedPlace],
+    [selectedPlace, selectedReportSummary],
   );
 
   function select(place: Place) {
@@ -97,6 +133,7 @@ export default function CampusSearch() {
           {selectedPlace && !resultsOpen && (
             <SelectedPlaceCard
               place={selectedPlace}
+              reportSummary={selectedReportSummary}
               onFeedback={() => setFeedbackVisible(true)}
             />
           )}
@@ -104,8 +141,10 @@ export default function CampusSearch() {
       )}
       <PlaceFeedbackModal
         place={selectedPlace}
+        reportSummary={selectedReportSummary}
         visible={feedbackVisible}
         onClose={() => setFeedbackVisible(false)}
+        onReportSubmitted={() => void refreshReportSummaries()}
       />
     </PlaceMap>
   );

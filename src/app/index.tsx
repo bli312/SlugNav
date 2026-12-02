@@ -1,4 +1,4 @@
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import React from "react";
 import { StyleSheet, Text } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -11,6 +11,8 @@ import CampusSearch from "@/components/search/CampusSearch";
 export default function CampusMap() {
   const { session, signOut, busy, error } = useAuth();
   const router = useRouter();
+  const { placeId } = useLocalSearchParams<{ placeId?: string }>();
+  const parsedPlaceId = placeId ? Number(placeId) : undefined;
   return (
     <SafeAreaView style={styles.container}>
       {/* Navigation Bar (NavBar) */}
@@ -29,7 +31,13 @@ export default function CampusMap() {
         </Text>
       )}
 
-      <CampusSearch />
+      <CampusSearch
+        initialPlaceId={
+          parsedPlaceId && Number.isFinite(parsedPlaceId)
+            ? parsedPlaceId
+            : undefined
+        }
+      />
     </SafeAreaView>
   );
 }

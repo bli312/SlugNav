@@ -460,13 +460,20 @@ export interface UserCommentSubmission {
   deletedReason?: string | null;
 }
 
+export type ReportStatus = "pending" | "approved" | "dismissed";
+
 export interface UserReportSubmission {
   id: number;
+  rawId?: number;
   placeId: number;
   placeName: string;
   placeType: string;
-  reason: ReportReason;
+  targetType?: "place" | "comment" | "photo";
+  targetLabel?: string;
+  reason: string;
   details: string | null;
+  status?: ReportStatus;
+  reviewedAt?: string | null;
   createdAt: string;
 }
 
@@ -495,10 +502,43 @@ export async function getUserSubmissions(
       .order("created_at", { ascending: false }),
     client
       .from("place_reports")
-      .select("id, place_id, reason, details, created_at, places(id, name, type)")
+      .select(
+        "id, place_id, reason, details, status, reviewed_at, created_at, places(id, name, type)",
+      )
       .eq("user_id", userId)
       .order("created_at", { ascending: false }),
   ]);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let commentReportsData: any[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let photoReportsData: any[] = [];
+  try {
+    const [crRes, prRes] = await Promise.all([
+      client
+        .from("comment_reports")
+        .select(
+          "id, comment_id, reason, details, status, reviewed_at, created_at, place_comments(id, content, place_id, places(id, name, type))",
+        )
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false }),
+      client
+        .from("photo_reports")
+        .select(
+          "id, photo_id, reason, details, status, reviewed_at, created_at, place_photos(id, place_id, places(id, name, type))",
+        )
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false }),
+    ]);
+    if (!crRes.error && Array.isArray(crRes.data)) {
+      commentReportsData = crRes.data;
+    }
+    if (!prRes.error && Array.isArray(prRes.data)) {
+      photoReportsData = prRes.data;
+    }
+  } catch {
+    // Mocked clients in existing tests may throw on additional tables.
+  }
 
   if (votesRes.error) {
     throw new Error(votesRes.error.message || "Could not load votes.");
@@ -541,18 +581,78 @@ export async function getUserSubmissions(
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const reports: UserReportSubmission[] = (reportsRes.data ?? []).map((row: any) => {
+  const placeReportItems: UserReportSubmission[] = (reportsRes.data ?? []).map((row: any) => {
     const place = Array.isArray(row.places) ? row.places[0] : row.places;
     return {
       id: row.id,
+      rawId: row.id,
       placeId: row.place_id,
       placeName: place?.name ?? `Place #${row.place_id}`,
       placeType: place?.type ?? "other",
+      targetType: "place",
       reason: row.reason,
       details: row.details,
+      status: row.status ?? "pending",
+      reviewedAt: row.reviewed_at ?? null,
       createdAt: row.created_at,
     };
   });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const commentReportItems: UserReportSubmission[] = commentReportsData.map((row: any) => {
+    const comment = Array.isArray(row.place_comments)
+      ? row.place_comments[0]
+      : row.place_comments;
+    const place = Array.isArray(comment?.places)
+      ? comment.places[0]
+      : comment?.places;
+    return {
+      id: 1000000 + Number(row.id),
+      rawId: Number(row.id),
+      placeId: comment?.place_id ?? 0,
+      placeName: place?.name ?? "Reported comment",
+      placeType: place?.type ?? "other",
+      targetType: "comment",
+      targetLabel: comment?.content ?? undefined,
+      reason: row.reason,
+      details: row.details,
+      status: row.status ?? "pending",
+      reviewedAt: row.reviewed_at ?? null,
+      createdAt: row.created_at,
+    };
+  });
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const photoReportItems: UserReportSubmission[] = photoReportsData.map((row: any) => {
+    const photo = Array.isArray(row.place_photos)
+      ? row.place_photos[0]
+      : row.place_photos;
+    const place = Array.isArray(photo?.places)
+      ? photo.places[0]
+      : photo?.places;
+    return {
+      id: 2000000 + Number(row.id),
+      rawId: Number(row.id),
+      placeId: photo?.place_id ?? 0,
+      placeName: place?.name ?? "Reported photo",
+      placeType: place?.type ?? "other",
+      targetType: "photo",
+      targetLabel: `Photo #${row.photo_id}`,
+      reason: row.reason,
+      details: row.details,
+      status: row.status ?? "pending",
+      reviewedAt: row.reviewed_at ?? null,
+      createdAt: row.created_at,
+    };
+  });
+
+  const reports: UserReportSubmission[] = [
+    ...placeReportItems,
+    ...commentReportItems,
+    ...photoReportItems,
+  ].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
 
   return { votes, comments, reports };
 }

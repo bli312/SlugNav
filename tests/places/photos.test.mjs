@@ -90,12 +90,17 @@ function fakeClient({
         select: () => ({
           eq: (column, value) => {
             assert.deepEqual([column, value], ["place_id", 42]);
-            return {
+            const chain = {
+              is: (isCol, isVal) => {
+                assert.deepEqual([isCol, isVal], ["deleted_at", null]);
+                return chain;
+              },
               order: async (...args) => {
                 calls.order.push(args);
                 return { data: rows, error: null };
               },
             };
+            return chain;
           },
         }),
         delete: () => ({

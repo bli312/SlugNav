@@ -147,3 +147,11 @@ test("Back to map keeps the search, and focusing the search box reopens it", asy
   expect(await screen.findByText("2 results")).toBeOnTheScreen();
   mapIsHidden();
 });
+
+test("US-4.10-T-2 AC7: opening CampusSearch with initialPlaceId selects and shows that pin on the map", async () => {
+  await render(<CampusSearch initialPlaceId={1} />);
+  expect(
+    await screen.findByRole("button", { name: "Feedback & Votes for Sample Room" }),
+  ).toBeOnTheScreen();
+  expect(mapHTML()).toContain("Sample Room");
+});
