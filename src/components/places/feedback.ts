@@ -1,8 +1,4 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  getAnonymousSlug,
-  getDisplayNamesMap,
-} from "../leaderboard/leaderboard.ts";
 import type { PlaceType } from "./places.ts";
 
 export interface VoteChoice {
@@ -17,7 +13,6 @@ export interface VoteOptionDefinition {
 }
 
 export const placeVoteDefinitions: Record<PlaceType, VoteOptionDefinition[]> = {
-  building: [],
   classroom: [
     {
       key: "outlets",
@@ -103,16 +98,6 @@ export const reportReasons = {
 
 export type ReportReason = keyof typeof reportReasons;
 
-export const commentReportReasons = {
-  spam: "Meaningless or spam comment",
-  inappropriate: "Inappropriate or offensive content",
-  harassment: "Harassment or personal attack",
-  misleading: "False or misleading information",
-  other: "Other issue",
-} as const;
-
-export type CommentReportReason = keyof typeof commentReportReasons;
-
 export interface OptionVoteSummary {
   counts: Record<string, number>;
   total: number;
@@ -123,93 +108,18 @@ export interface PlaceComment {
   id: number;
   placeId: number;
   userId: string;
-  authorName?: string;
   content: string;
   createdAt: string;
-  parentId?: number | null;
-  deletedAt?: string | null;
-  deletedReason?: string | null;
-  parentDeleted?: boolean;
+  // null for a normal comment, or the id of the comment this one replies to
+  parentId: number | null;
+  // only filled in for normal comments (you can't reply to a reply)
+  replies: PlaceComment[];
 }
 
 export interface PlaceFeedback {
   votes: Record<string, OptionVoteSummary>;
   comments: PlaceComment[];
   hasReported: boolean;
-  reportedCommentIds?: number[];
-}
-
-type RawCommentRow = {
-  id: number;
-  place_id: number;
-  user_id: string;
-  content: string;
-  created_at: string;
-  parent_id?: number | null;
-  deleted_at?: string | null;
-  deleted_reason?: string | null;
-};
-
-export function filterVisiblePlaceComments(
-  rows: RawCommentRow[],
-  namesMap: Record<string, string> = {},
-): PlaceComment[] {
-  const byId = new Map<number, RawCommentRow>(rows.map((r) => [r.id, r]));
-
-  function hasDeletedRoot(row: RawCommentRow): boolean {
-    let current: RawCommentRow | undefined = row;
-    const visited = new Set<number>();
-    while (current && current.parent_id != null && !visited.has(current.id)) {
-      visited.add(current.id);
-      current = byId.get(current.parent_id);
-    }
-    return Boolean(current?.deleted_at);
-  }
-
-  const visible: PlaceComment[] = [];
-  for (const row of rows) {
-    if (row.deleted_at) continue;
-    if (hasDeletedRoot(row)) continue;
-
-    const parent =
-      row.parent_id != null ? byId.get(row.parent_id) : undefined;
-    const parentDeleted = Boolean(parent?.deleted_at);
-
-    visible.push({
-      id: row.id,
-      placeId: row.place_id,
-      userId: row.user_id,
-      authorName: namesMap[row.user_id] ?? getAnonymousSlug(row.user_id),
-      content: row.content,
-      createdAt: row.created_at,
-      parentId: row.parent_id ?? null,
-      deletedAt: row.deleted_at ?? null,
-      deletedReason: row.deleted_reason ?? null,
-      parentDeleted,
-    });
-  }
-  return visible;
-}
-
-async function fetchUserReportedCommentIds(
-  client: SupabaseClient,
-  userId: string | undefined,
-  commentIds: number[],
-): Promise<number[]> {
-  if (!userId || !commentIds.length || typeof client?.from !== "function") {
-    return [];
-  }
-  try {
-    const { data, error } = await client
-      .from("comment_reports")
-      .select("comment_id")
-      .eq("user_id", userId)
-      .in("comment_id", commentIds);
-    if (error || !Array.isArray(data)) return [];
-    return data.map((row: { comment_id: number }) => Number(row.comment_id));
-  } catch {
-    return [];
-  }
 }
 
 export async function getPlaceFeedback(
@@ -217,19 +127,16 @@ export async function getPlaceFeedback(
   placeId: number,
   userId?: string,
 ): Promise<PlaceFeedback> {
-  const rpcCommentsPromise =
-    typeof client?.rpc === "function"
-      ? Promise.resolve(
-          client.rpc("get_visible_place_comments", { p_place_id: placeId }),
-        ).catch(() => null)
-      : Promise.resolve(null);
-
-  const [votesRes, rpcCommentsRes, reportsRes] = await Promise.all([
+  const [votesRes, commentsRes, reportsRes] = await Promise.all([
     client
       .from("place_votes")
       .select("option_key, choice, user_id")
       .eq("place_id", placeId),
-    rpcCommentsPromise,
+    client
+      .from("place_comments")
+      .select("id, place_id, user_id, content, created_at, parent_id")
+      .eq("place_id", placeId)
+      .order("created_at", { ascending: false }),
     userId
       ? client
           .from("place_reports")
@@ -241,6 +148,7 @@ export async function getPlaceFeedback(
   ]);
 
   if (votesRes.error) throw votesRes.error;
+  if (commentsRes.error) throw commentsRes.error;
   if (reportsRes.error) throw reportsRes.error;
 
   const votes: Record<string, OptionVoteSummary> = {};
@@ -257,55 +165,41 @@ export async function getPlaceFeedback(
     }
   }
 
-  let comments: PlaceComment[];
-  if (rpcCommentsRes && !rpcCommentsRes.error && Array.isArray(rpcCommentsRes.data)) {
-    const rpcRows = rpcCommentsRes.data as (RawCommentRow & {
-      parent_deleted?: boolean;
-    })[];
-    const namesMap = await getDisplayNamesMap(
-      client,
-      rpcRows.map((c) => c.user_id),
-    );
-    comments = rpcRows.map((row) => ({
-      id: Number(row.id),
-      placeId: Number(row.place_id),
-      userId: String(row.user_id),
-      authorName: namesMap[row.user_id] ?? getAnonymousSlug(row.user_id),
-      content: String(row.content),
-      createdAt: String(row.created_at),
-      parentId: row.parent_id ?? null,
-      deletedAt: null,
-      deletedReason: null,
-      parentDeleted: Boolean(row.parent_deleted),
-    }));
-  } else {
-    const commentsRes = await client
-      .from("place_comments")
-      .select(
-        "id, place_id, user_id, content, created_at, parent_id, deleted_at, deleted_reason",
-      )
-      .eq("place_id", placeId)
-      .order("created_at", { ascending: false });
-    if (commentsRes.error) throw commentsRes.error;
+  const allComments: PlaceComment[] = (commentsRes.data ?? []).map((row) => ({
+    id: row.id,
+    placeId: row.place_id,
+    userId: row.user_id,
+    content: row.content,
+    createdAt: row.created_at,
+    parentId: row.parent_id ?? null,
+    replies: [],
+  }));
 
-    const rawComments = (commentsRes.data ?? []) as RawCommentRow[];
-    const namesMap = await getDisplayNamesMap(
-      client,
-      rawComments.map((c) => c.user_id),
-    );
-    comments = filterVisiblePlaceComments(rawComments, namesMap);
+  // Normal comments stay at newest first.
+  const comments: PlaceComment[] = [];
+  for (const comment  of allComments) {
+    if (comment.parentId === null) {
+      comments.push(comment);
+    }
   }
-  const reportedCommentIds = await fetchUserReportedCommentIds(
-    client,
-    userId,
-    comments.map((c) => c.id),
-  );
+
+  // Put each reply under its comment. The list is newest first, so going
+  // backwards puts replies oldest first, like a conversation.
+  for (let i = allComments.length - 1; i >= 0; i--) {
+    const reply = allComments[i];
+    if (reply.parentId === null) {
+      continue;
+    }
+    const parent = comments.find((comment) => comment.id === reply.parentId);
+    if (parent) {
+      parent.replies.push(reply);
+    }
+  }
 
   return {
     votes,
     comments,
     hasReported: Boolean(reportsRes.data),
-    reportedCommentIds,
   };
 }
 
@@ -327,11 +221,12 @@ export async function castVote(
   if (error) throw new Error(error.message || "Could not submit vote.");
 }
 
+// Pass parentId to post a reply to a comment instead of a normal comment.
 export async function postComment(
   client: SupabaseClient,
   placeId: number,
   content: string,
-  parentId?: number | null,
+  parentId?: number,
 ): Promise<PlaceComment> {
   const text = content.trim();
   if (!text) throw new Error("Comment cannot be empty.");
@@ -342,12 +237,15 @@ export async function postComment(
     .insert({
       place_id: placeId,
       content: text,
-      ...(parentId != null ? { parent_id: parentId } : {}),
+      parent_id: parentId ?? null,
     })
     .select("id, place_id, user_id, content, created_at, parent_id")
     .single();
 
-  if (error) throw new Error("Could not post comment.");
+  if (error){
+    if (parentId) throw new Error("Could not post reply.");
+    throw new Error("Could not post comment.");
+  }
   return {
     id: data.id,
     placeId: data.place_id,
@@ -355,9 +253,7 @@ export async function postComment(
     content: data.content,
     createdAt: data.created_at,
     parentId: data.parent_id ?? null,
-    deletedAt: null,
-    deletedReason: null,
-    parentDeleted: false,
+    replies: [],
   };
 }
 
@@ -378,42 +274,11 @@ export async function deleteComment(
   client: SupabaseClient,
   commentId: number,
 ): Promise<void> {
-  if (typeof client?.rpc === "function") {
-    const { error } = await client.rpc("delete_own_comment", {
-      p_comment_id: commentId,
-    });
-    if (error) throw new Error(error.message || "Could not delete comment.");
-    return;
-  }
-
   const { error } = await client
     .from("place_comments")
     .delete()
     .eq("id", commentId);
   if (error) throw new Error(error.message || "Could not delete comment.");
-}
-
-export async function submitCommentReport(
-  client: SupabaseClient,
-  commentId: number,
-  reason: CommentReportReason,
-  details?: string,
-): Promise<void> {
-  if (!Object.hasOwn(commentReportReasons, reason)) {
-    throw new Error("Invalid report reason.");
-  }
-  const text = details?.trim() || null;
-  if (text && text.length > 500) {
-    throw new Error("Details must be 500 characters or fewer.");
-  }
-
-  const { error } = await client.from("comment_reports").insert({
-    comment_id: commentId,
-    reason,
-    details: text,
-  });
-
-  if (error) throw new Error(error.message || "Could not submit report.");
 }
 
 export async function submitReport(
@@ -456,9 +321,8 @@ export interface UserCommentSubmission {
   placeType: string;
   content: string;
   createdAt: string;
-  parentId?: number | null;
-  deletedAt?: string | null;
-  deletedReason?: string | null;
+  // set when this comment is a reply to another comment
+  parentId: number | null;
 }
 
 export interface UserReportSubmission {
@@ -489,9 +353,7 @@ export async function getUserSubmissions(
       .order("updated_at", { ascending: false }),
     client
       .from("place_comments")
-      .select(
-        "id, place_id, content, created_at, parent_id, deleted_at, deleted_reason, places(id, name, type)",
-      )
+      .select("id, place_id, content, created_at, parent_id, places(id, name, type)")
       .eq("user_id", userId)
       .order("created_at", { ascending: false }),
     client
@@ -536,8 +398,6 @@ export async function getUserSubmissions(
       content: row.content,
       createdAt: row.created_at,
       parentId: row.parent_id ?? null,
-      deletedAt: row.deleted_at ?? null,
-      deletedReason: row.deleted_reason ?? null,
     };
   });
 
