@@ -19,6 +19,11 @@ export default function CampusMap() {
 
   return (
     <SafeAreaView style={styles.container}>
+      {error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      )}
       {/* Navigation Bar (NavBar) */}
       <AccountHeader
         userEmail={session?.user.email}
@@ -29,12 +34,6 @@ export default function CampusMap() {
         onNavigateLeaderboard={() => router.push("/leaderboard")}
         onNavigateSettings={() => router.push("/settings")}
       />
-      {error && (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      )}
-
       <CampusSearch initialPlaceId={parsedPlaceId} />
     </SafeAreaView>
   );

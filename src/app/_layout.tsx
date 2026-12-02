@@ -55,10 +55,11 @@ function RootNavigator() {
           contentStyle: { backgroundColor: colors.background },
         }}
       >
-        <Stack.Protected guard={Boolean(session)}>
+        <Stack.Protected guard={Boolean(session)} redirectTo="/login">
           <Stack.Screen name="index" />
           <Stack.Screen name="classes" />
           <Stack.Screen name="feedback-reports" />
+          <Stack.Screen name="my-photos" />
           <Stack.Screen name="leaderboard" />
           <Stack.Screen name="settings" />
         </Stack.Protected>
