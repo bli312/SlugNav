@@ -25,10 +25,8 @@ import { photoReportReasons } from "./photos";
 import { placeTypes } from "./places";
 import {
   addModerator,
-  closePointAppeal,
   closeReportThread,
   formatThreadSender,
-  getAppealHistory,
   getModerationHistory,
   getModerationQueue,
   getMyModeratorProfile,
@@ -39,15 +37,11 @@ import {
   moderateRemovePhoto,
   moderateRemovePlace,
   removeModerator,
-  reopenPointAppeal,
   reopenReportThread,
-  replyToPointAppealAsModerator,
   replyToReportAsModerator,
-  reviewPointAppeal,
   undoModerationAction,
   updateModeratorDisplayName,
   updateModeratorRole,
-  type ModerationAppealItem,
   type ModerationHistoryItem,
   type ModerationQueueData,
   type ModeratorProfile,
@@ -80,17 +74,10 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
     comments: [],
     photos: [],
     followups: [],
-    appeals: [],
     moderators: [],
   });
   const [modHistory, setModHistory] = useState<ModerationHistoryItem[]>([]);
   const [historyScope, setHistoryScope] = useState<"all" | "my">("all");
-  const [appealHistory, setAppealHistory] = useState<ModerationAppealItem[]>(
-    [],
-  );
-  const [appealHistoryScope, setAppealHistoryScope] = useState<"all" | "my">(
-    "all",
-  );
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [reportReplyInputs, setReportReplyInputs] = useState<
     Record<string, string>
@@ -117,19 +104,15 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
         setSubmissions(data);
         setModProfile(profile);
         if (profile.isMod) {
-          const [queue, hist, aHist] = await Promise.all([
+          const [queue, hist] = await Promise.all([
             getModerationQueue(client),
             typeof getModerationHistory === "function"
               ? getModerationHistory(client, "all")
-              : Promise.resolve([]),
-            typeof getAppealHistory === "function"
-              ? getAppealHistory(client, "all").catch(() => [])
               : Promise.resolve([]),
           ]);
           if (active) {
             setModQueue(queue);
             setModHistory(hist);
-            setAppealHistory(aHist);
           }
         }
       })
@@ -151,22 +134,17 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
 
   async function refreshModerationData(
     scope: "all" | "my" = historyScope,
-    aScope: "all" | "my" = appealHistoryScope,
   ) {
     const client = getSupabase();
-    const [queue, hist, aHist, updatedSubs] = await Promise.all([
+    const [queue, hist, updatedSubs] = await Promise.all([
       getModerationQueue(client),
       typeof getModerationHistory === "function"
         ? getModerationHistory(client, scope)
-        : Promise.resolve([]),
-      typeof getAppealHistory === "function"
-        ? getAppealHistory(client, aScope).catch(() => [])
         : Promise.resolve([]),
       userId ? getUserSubmissions(client, userId) : Promise.resolve(null),
     ]);
     setModQueue(queue);
     setModHistory(hist);
-    setAppealHistory(aHist);
     if (updatedSubs) setSubmissions(updatedSubs);
   }
 
@@ -179,19 +157,6 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Could not load history.",
-      );
-    }
-  }
-
-  async function handleAppealHistoryScopeChange(nextScope: "all" | "my") {
-    setAppealHistoryScope(nextScope);
-    setActionError(null);
-    try {
-      const aHist = await getAppealHistory(getSupabase(), nextScope);
-      setAppealHistory(aHist);
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not load appeal history.",
       );
     }
   }
@@ -304,51 +269,6 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
     }
   }
 
-  async function handleReviewAppeal(
-    appealId: number,
-    decision: "approved" | "rejected",
-    reply?: string,
-  ) {
-    setActionError(null);
-    try {
-      const client = getSupabase();
-      if (reply) {
-        await reviewPointAppeal(client, appealId, decision, reply);
-      } else {
-        await reviewPointAppeal(client, appealId, decision);
-      }
-      await refreshModerationData();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not review appeal.",
-      );
-    }
-  }
-
-  async function handleReplyAppealAsMod(appealId: number, reply: string) {
-    setActionError(null);
-    try {
-      await replyToPointAppealAsModerator(getSupabase(), appealId, reply);
-      await refreshModerationData();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not send reply.",
-      );
-    }
-  }
-
-  async function handleCloseAppeal(appealId: number) {
-    setActionError(null);
-    try {
-      await closePointAppeal(getSupabase(), appealId);
-      await refreshModerationData();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not close appeal.",
-      );
-    }
-  }
-
   async function handleReplyReportAsMod(
     reportType: "place" | "comment" | "photo",
     reportId: number,
@@ -418,18 +338,6 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Could not undo action.",
-      );
-    }
-  }
-
-  async function handleReopenAppeal(appealId: number) {
-    setActionError(null);
-    try {
-      await reopenPointAppeal(getSupabase(), appealId);
-      await refreshModerationData();
-    } catch (err) {
-      setActionError(
-        err instanceof Error ? err.message : "Could not reopen appeal.",
       );
     }
   }
@@ -558,8 +466,7 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
     modQueue.places.length +
     modQueue.comments.length +
     modQueue.photos.length +
-    (modQueue.followups?.length ?? 0) +
-    (modQueue.appeals?.length ?? 0);
+    (modQueue.followups?.length ?? 0);
 
   const tabOptions: { value: Tab; label: string }[] = [
     { value: "comments", label: `Comments (${commentsCount})` },
@@ -625,17 +532,12 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
             queue={modQueue}
             history={modHistory}
             historyScope={historyScope}
-            appealHistory={appealHistory}
-            appealHistoryScope={appealHistoryScope}
             myRole={modProfile.role}
             myEmail={modProfile.email}
             myDisplayName={modProfile.displayName}
             onUpdateModeratorDisplayName={handleUpdateModeratorDisplayName}
             onHistoryScopeChange={(scope) =>
               void handleHistoryScopeChange(scope)
-            }
-            onAppealHistoryScopeChange={(scope) =>
-              void handleAppealHistoryScopeChange(scope)
             }
             onViewPlaceOnMap={onViewPlaceOnMap}
             onRemovePlace={handleRemoveReportedPlace}
@@ -644,10 +546,6 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
             onDismissComment={handleDismissReportedComment}
             onRemovePhoto={handleRemoveReportedPhoto}
             onDismissPhoto={handleDismissReportedPhoto}
-            onReviewAppeal={handleReviewAppeal}
-            onReplyAppeal={handleReplyAppealAsMod}
-            onCloseAppeal={handleCloseAppeal}
-            onReopenAppeal={handleReopenAppeal}
             onReplyReport={handleReplyReportAsMod}
             onCloseReport={handleCloseReportAsMod}
             onReopenReport={handleReopenReportAsMod}

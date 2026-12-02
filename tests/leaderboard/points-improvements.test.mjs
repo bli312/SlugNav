@@ -5,10 +5,7 @@ import {
   formatSignedPoints,
   getContributionPointStatus,
   getDisplayNamesMap,
-  getMyPointAppeals,
   getUserPointsHistory,
-  replyToPointAppeal,
-  submitPointAppeal,
 } from "../../src/components/leaderboard/leaderboard.ts";
 import {
   formatPlaceReportSummary,
@@ -24,10 +21,8 @@ import {
 } from "../../src/components/places/feedback.ts";
 import {
   addModerator,
-  closePointAppeal,
   closeReportThread,
   formatThreadSender,
-  getAppealHistory,
   getModerationHistory,
   getModerationQueue,
   getMyModeratorProfile,
@@ -39,11 +34,8 @@ import {
   moderateRemovePhoto,
   moderateRemovePlace,
   removeModerator,
-  reopenPointAppeal,
   reopenReportThread,
-  replyToPointAppealAsModerator,
   replyToReportAsModerator,
-  reviewPointAppeal,
   undoModerationAction,
   updateModeratorDisplayName,
   updateModeratorRole,
@@ -382,18 +374,7 @@ test("US-4.10-T-2 AC1 AC2 AC3 AC4 AC5: moderation helpers call database RPCs and
                         created_at: "2026-12-01T00:00:00Z",
                       },
                     ]
-                  : table === "appeal_messages"
-                    ? [
-                        {
-                          id: 2,
-                          appeal_id: 3,
-                          sender_role: "owner",
-                          sender_label: "Campus Steward",
-                          body: "Appeal reply",
-                          created_at: "2026-12-01T00:00:00Z",
-                        },
-                      ]
-                    : [],
+                  : [],
               error: null,
             }),
           }),
@@ -529,70 +510,6 @@ test("US-4.10-T-2 AC1 AC2 AC3 AC4 AC5: moderation helpers call database RPCs and
           error: null,
         };
       }
-      if (fn === "get_appeal_history_for_moderation") {
-        return {
-          data: [
-            {
-              appeal_id: 3,
-              point_entry_id: 77,
-              appellant_name: "Sammy Slug",
-              penalty_points: -25,
-              penalty_description: "Removed reported place: waterfountain1",
-              target_type: "place",
-              target_id: 1,
-              appeal_reason: "It is next to the east stairs",
-              status: "rejected",
-              reviewer_reply: "Confirmed missing",
-              reviewed_by_email: "bli312@ucsc.edu",
-              closed_at: "2026-12-01T01:00:00Z",
-              closed_by_email: "bli312@ucsc.edu",
-              needs_moderator_attention: false,
-              created_at: "2026-12-01T00:00:00Z",
-            },
-          ],
-          error: null,
-        };
-      }
-      if (fn === "get_appeals_for_moderation") {
-        return {
-          data: [
-            {
-              appeal_id: 3,
-              point_entry_id: 77,
-              appellant_name: "Sammy Slug",
-              penalty_points: -25,
-              penalty_description: "Removed reported place: waterfountain1",
-              target_type: "place",
-              target_id: 1,
-              appeal_reason: "It is next to the east stairs",
-              status: "pending",
-              reviewer_reply: null,
-              reviewed_by_email: null,
-              created_at: "2026-12-01T00:00:00Z",
-            },
-          ],
-          error: null,
-        };
-      }
-      if (fn === "get_my_point_appeals") {
-        return {
-          data: [
-            {
-              id: 3,
-              point_entry_id: 77,
-              reason: "It is next to the east stairs",
-              status: "approved",
-              reviewer_reply: "Confirmed!",
-              reviewed_by_name: "Campus Steward",
-              reviewed_at: "2026-12-01T00:00:00Z",
-              closed_by_name: "Campus Steward",
-              created_at: "2026-12-01T00:00:00Z",
-            },
-          ],
-          error: null,
-        };
-      }
-      if (fn === "submit_point_appeal") return { data: 3, error: null };
       if (fn === "add_moderator") return { data: args.new_email, error: null };
       return { data: null, error: null };
     },
@@ -613,8 +530,6 @@ test("US-4.10-T-2 AC1 AC2 AC3 AC4 AC5: moderation helpers call database RPCs and
   assert.equal(queue.photos.length, 1);
   assert.equal(queue.followups.length, 1);
   assert.equal(queue.followups[0].messages?.[0]?.senderLabel, "Campus Steward");
-  assert.equal(queue.appeals.length, 1);
-  assert.equal(queue.appeals[0].messages?.[0]?.body, "Appeal reply");
   assert.equal(queue.photos[0].url, "https://signed.test/p.jpg");
   assert.equal(queue.moderators[0].email, "bli312@ucsc.edu");
   assert.equal(queue.moderators[0].role, "owner");
@@ -625,30 +540,11 @@ test("US-4.10-T-2 AC1 AC2 AC3 AC4 AC5: moderation helpers call database RPCs and
   assert.equal(history[0].messages?.[0]?.body, "Moderator follow-up");
   await undoModerationAction(modClient, 11);
 
-  await assert.rejects(
-    submitPointAppeal(modClient, 77, "   "),
-    /Please explain/,
-  );
-  assert.equal(await submitPointAppeal(modClient, 77, "Real fountain"), 3);
-  const myAppeals = await getMyPointAppeals(modClient);
-  assert.equal(myAppeals[0].reviewerReply, "Confirmed!");
-  assert.equal(myAppeals[0].messages?.[0]?.senderLabel, "Campus Steward");
-  await replyToPointAppeal(modClient, 3, "Thank you");
-  await reviewPointAppeal(modClient, 3, "approved", "Confirmed!");
-  await replyToPointAppealAsModerator(modClient, 3, "Follow up note");
-  await closePointAppeal(modClient, 3);
-  await reopenPointAppeal(modClient, 3);
-  const appealHist = await getAppealHistory(modClient, "all");
-  assert.equal(appealHist.length, 1);
-  assert.equal(appealHist[0].closedByEmail, "bli312@ucsc.edu");
-  assert.equal(appealHist[0].messages?.[0]?.body, "Appeal reply");
   await replyToReport(modClient, "place", 21, "Reporter follow-up");
   await replyToReportAsModerator(modClient, "place", 21, "Moderator follow-up");
   await closeReportThread(modClient, "place", 21);
   await reopenReportThread(modClient, "place", 21);
 
-  assert.ok(calls.some(([fn]) => fn === "close_point_appeal"));
-  assert.ok(calls.some(([fn]) => fn === "reopen_point_appeal"));
   assert.ok(calls.some(([fn]) => fn === "close_report"));
   assert.ok(calls.some(([fn]) => fn === "reopen_report"));
 
@@ -673,7 +569,6 @@ test("US-4.10-T-2 AC1 AC2 AC3 AC4 AC5: moderation helpers call database RPCs and
   assert.ok(calls.some(([fn]) => fn === "moderate_remove_comment"));
   assert.ok(calls.some(([fn]) => fn === "moderate_remove_photo"));
   assert.ok(calls.some(([fn]) => fn === "undo_moderation_action"));
-  assert.ok(calls.some(([fn]) => fn === "review_point_appeal"));
 
   const modProfile = await getMyModeratorProfile(modClient);
   assert.equal(modProfile.displayName, "Campus Steward");
@@ -842,11 +737,8 @@ test("US-4.10-T-1 AC4: getPlaceFeedback uses get_visible_place_comments RPC and 
   assert.equal(places.length, 1);
 });
 
-test("US-4.10-T-2: getModerationHistory hydrates multi-reporter threads and getMyPointAppeals handles null pointEntryId", async () => {
+test("getModerationHistory hydrates multi-reporter threads", async () => {
   const modMod = await import("../../src/components/places/moderation.ts");
-  const { getMyPointAppeals } = await import(
-    "../../src/components/leaderboard/leaderboard.ts"
-  );
 
   const client = {
     rpc: async (fn) => {
@@ -882,28 +774,6 @@ test("US-4.10-T-2: getModerationHistory hydrates multi-reporter threads and getM
               undone_at: null,
               undone_by_email: null,
               created_at: "2026-12-01T00:00:00Z",
-            },
-          ],
-          error: null,
-        };
-      }
-      if (fn === "get_my_point_appeals") {
-        return {
-          data: [
-            {
-              id: 88,
-              point_entry_id: null,
-              reason: "Undone appeal",
-              status: "resolved",
-              reviewer_reply: "Moderation action was undone.",
-              reviewed_by_name: "Developer",
-              reviewed_at: "2026-12-01T01:00:00Z",
-              closed_at: "2026-12-01T01:00:00Z",
-              closed_by_name: "Developer",
-              needs_moderator_attention: false,
-              created_at: "2026-12-01T00:00:00Z",
-              penalty_points: -25,
-              penalty_description: "Removed reported place: Oakes Path",
             },
           ],
           error: null,
@@ -945,17 +815,6 @@ test("US-4.10-T-2: getModerationHistory hydrates multi-reporter threads and getM
           }),
         };
       }
-      if (table === "appeal_messages") {
-        return {
-          select: () => ({
-            in: () => ({
-              order: () => ({
-                order: async () => ({ data: [], error: null }),
-              }),
-            }),
-          }),
-        };
-      }
       return {
         select: () => ({
           in: () => ({
@@ -975,9 +834,4 @@ test("US-4.10-T-2: getModerationHistory hydrates multi-reporter threads and getM
     history[0].reportThreads?.[1].messages?.[0].body,
     "Question from second reporter",
   );
-
-  const appeals = await getMyPointAppeals(client);
-  assert.equal(appeals[0].pointEntryId, null);
-  assert.equal(appeals[0].status, "resolved");
-  assert.equal(appeals[0].penaltyPoints, -25);
 });
