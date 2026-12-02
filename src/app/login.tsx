@@ -1,87 +1,211 @@
 import React from "react";
 import {
   ActivityIndicator,
-  Image,
-  Pressable,
   StyleSheet,
   Text,
   View,
+  Image,
+  Pressable,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { MaterialDesignIcons as Icon } from "@react-native-vector-icons/material-design-icons";
 
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { useAuth } from "@/providers/auth-provider";
 
+/* eslint-disable @typescript-eslint/no-require-imports */
 export default function LoginScreen() {
   const { signIn, busy, error } = useAuth();
   const configured = isSupabaseConfigured();
   const disabled = busy || !configured;
 
+  // image urls
+  const landing = "../assets/slugnav-map-preview.png";
+  const classes = "../assets/slugnav-classes-preview.png";
+  const leaderboard = "../assets/slugnav-leaderboard-preview.png";
+  const slugNavLogo = "../assets/slugnav-logo.png";
+  const login = "../assets/google-sign-in.png";
+
   return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.content}>
-        <Text style={styles.wordmark}>SlugNav</Text>
-        <Text accessibilityRole="header" style={styles.title}>
-          Your campus, connected.
+    <SafeAreaView style={{ flex: 2, backgroundColor: "#F6F8F5" }}>
+      <View style={textStyles.content}>
+        <View style={{ flexDirection: "row", gap: 5 }}>
+          <Icon name={"navigation-variant-outline"} size={25} color="#174B35" />
+          <Text style={textStyles.wordmark}>SlugNav</Text>
+        </View>
+        <Text style={textStyles.title}>
+          Your campus, on the palm of your hand.
         </Text>
-        <Text style={styles.description}>
-          Sign in with your UCSC Google account to get started.
+        <Text style={textStyles.description}>
+          Accessing your class information and locations has never been easier!
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Sign in with Google"
+          accessibilityLabel="sign in"
           accessibilityState={{ disabled, busy }}
           disabled={disabled}
           onPress={() => void signIn()}
           style={({ pressed }) => [
-            styles.button,
-            (pressed || disabled) && styles.buttonDimmed,
+            loginStyles.button,
+            (pressed || disabled) && loginStyles.buttonDimmed,
           ]}
         >
           <Image
-            // Metro resolves bundled images through require.
-            // eslint-disable-next-line @typescript-eslint/no-require-imports
-            source={require("../assets/google-sign-in.png")}
-            style={styles.googleButton}
+            source={require(login)}
+            style={loginStyles.googleButton}
             accessible={false}
           />
         </Pressable>
         {busy && (
           <ActivityIndicator accessibilityLabel="Signing in" color="#174B35" />
         )}
-        <Text style={styles.note}>Available to @ucsc.edu accounts.</Text>
+        <Text style={textStyles.note}>
+          Available to only UCSC Google Accounts.
+        </Text>
         {error && (
-          <Text accessibilityRole="alert" style={styles.error}>
+          <Text accessibilityRole="alert" style={textStyles.error}>
             {error}
           </Text>
         )}
         {!configured && (
-          <Text style={styles.note}>
+          <Text style={textStyles.note}>
             Sign-in is not configured in this app yet.
           </Text>
         )}
+      </View>
+      <View style={imageStyles.content}>
+        <Image
+          source={require(landing)}
+          style={imageStyles.landing}
+          accessible={false}
+        />
+        <Image
+          source={require(classes)}
+          style={[imageStyles.classes, imageStyles.absolute, imageStyles.phone]}
+          accessible={false}
+        />
+        <Image
+          source={require(leaderboard)}
+          style={[
+            imageStyles.leaderboard,
+            imageStyles.absolute,
+            imageStyles.phone,
+          ]}
+          accessible={false}
+        />
+        <Image
+          source={require(slugNavLogo)}
+          style={[imageStyles.logo, imageStyles.absolute]}
+          accessible={false}
+        />
       </View>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: "#F6F8F5" },
+const textStyles = StyleSheet.create({
+  screen: {
+    flex: 2,
+    backgroundColor: "#F6F8F5",
+  },
   content: {
     flex: 1,
     justifyContent: "center",
     alignSelf: "center",
     width: "100%",
     maxWidth: 480,
-    padding: 32,
-    gap: 20,
+    paddingLeft: 32,
+    paddingRight: 32,
+    gap: 15,
   },
-  wordmark: { color: "#174B35", fontSize: 28, fontWeight: "700" },
-  title: { color: "#1D2E24", fontSize: 36, fontWeight: "700" },
-  description: { color: "#526259", fontSize: 18, lineHeight: 26 },
-  button: { alignSelf: "flex-start", justifyContent: "center", minHeight: 48 },
-  buttonDimmed: { opacity: 0.55 },
-  googleButton: { width: 180, height: 40 },
-  note: { color: "#526259", fontSize: 14, lineHeight: 21 },
-  error: { color: "#A12828", fontSize: 15, lineHeight: 22 },
+  wordmark: {
+    flexDirection: "row",
+    color: "#174B35",
+    fontSize: 28,
+    fontWeight: "700",
+  },
+  title: {
+    color: "#1D2E24",
+    fontSize: 36,
+    fontWeight: "700",
+  },
+  description: {
+    color: "#526259",
+    fontSize: 18,
+    lineHeight: 26,
+  },
+  note: {
+    color: "#526259",
+    fontSize: 14,
+    fontWeight: "bold",
+    lineHeight: 21,
+  },
+  error: {
+    color: "#A12828",
+    fontSize: 15,
+    lineHeight: 22,
+  },
+});
+
+const loginStyles = StyleSheet.create({
+  button: {
+    alignSelf: "flex-start",
+    justifyContent: "center",
+    minHeight: 48,
+  },
+  buttonDimmed: {
+    opacity: 0.55,
+  },
+  googleButton: {
+    width: 180,
+    height: 40,
+  },
+});
+
+const imageStyles = StyleSheet.create({
+  content: {
+    flex: 1,
+    justifyContent: "flex-start",
+    alignSelf: "center",
+  },
+  absolute: {
+    position: "absolute",
+  },
+  phone: {
+    borderWidth: 5,
+    borderRadius: 10,
+    width: 125, // originally 390
+    height: 275, // originally 860
+  },
+  classes: {
+    borderColor: "green",
+    transform: [
+      { translateX: -2.5 },
+      { translateY: -27.5 },
+      { rotateZ: "2.5deg" },
+    ],
+  },
+  leaderboard: {
+    borderColor: "green",
+    transform: [
+      { translateX: 245 },
+      { translateY: 140 },
+      { rotateZ: "-3.9deg" },
+    ],
+  },
+  landing: {
+    borderRadius: 15,
+    borderColor: "rgba(0, 0, 0, 0.0)",
+    width: 375, // originally 1000
+    height: 375, // originally 600
+  },
+  logo: {
+    transform: [
+      { translateX: 5 },
+      { translateY: 275 },
+      { rotateZ: "-12.5deg" },
+    ],
+    width: 125, // originally 2048
+    height: 125, // originally 2048
+  },
 });
