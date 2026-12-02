@@ -16,8 +16,8 @@ const sql = (path) =>
 const asUser = async (id, email) => {
   await db.exec("reset role; set role authenticated");
   await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
-  await db.query("select set_config('request.jwt.claim.email', $1, false)", [
-    email,
+  await db.query("select set_config('request.jwt.claims', $1, false)", [
+    JSON.stringify({ sub: id, email }),
   ]);
 };
 
@@ -28,6 +28,8 @@ before(async () => {
     create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    create function auth.jwt() returns jsonb language sql stable as
+      $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
     grant usage on schema auth to anon, authenticated;
 
     create schema storage;
@@ -83,6 +85,16 @@ beforeEach(async () => {
 after(() => db.close());
 
 test("US-4.10-T-1 AC1: role hierarchy: owner manages devs/reviewers, dev manages reviewers only, reviewer cannot manage team", async () => {
+  await asUser(studentId, "student@ucsc.edu");
+  await assert.rejects(
+    db.query("select public.update_moderator_role('dpham26@ucsc.edu', 'reviewer')"),
+    /Only the owner/,
+  );
+  await assert.rejects(
+    db.query("select public.add_moderator('newrev@ucsc.edu', 'reviewer')"),
+    /Only moderators/,
+  );
+
   await asUser(reviewerId, "reviewer@ucsc.edu");
   await assert.rejects(
     db.query("select public.add_moderator('newrev@ucsc.edu', 'reviewer')"),
@@ -124,17 +136,29 @@ test("US-4.10-T-1 AC4 AC5 AC6: photo reports, moderation removal, report status 
   } = await db.query(
     "insert into public.places (name, type, latitude, longitude) values ('Bathroom 1', 'bathroom', 37.0, -122.06) returning id",
   );
+  const photoPath = `${studentId}/${place.id}/bad.jpg`;
   const {
     rows: [photo],
   } = await db.query(
     "insert into public.place_photos (place_id, storage_path) values ($1, $2) returning id",
-    [place.id, `${studentId}/${place.id}/bad.jpg`],
+    [place.id, photoPath],
+  );
+  await db.query(
+    "insert into storage.objects (bucket_id, name) values ('place-photos', $1)",
+    [photoPath],
   );
   const {
     rows: [comment],
   } = await db.query(
     "insert into public.place_comments (place_id, content) values ($1, 'Spam comment here') returning id",
     [place.id],
+  );
+  // Simulate place points earned yesterday so we verify undo restores original created_at
+  const yesterdayIso = "2026-11-01T12:00:00.000Z";
+  await db.exec("reset role");
+  await db.query(
+    "update public.user_points set created_at = $1 where user_id = $2 and reference_type = 'place' and reference_id = $3",
+    [yesterdayIso, studentId, String(place.id)],
   );
 
   // Another user's place & photo (not reported by student) to verify qualified ID RLS
@@ -151,8 +175,34 @@ test("US-4.10-T-1 AC4 AC5 AC6: photo reports, moderation removal, report status 
     [unrelatedPlace.id, `${ownerId}/${unrelatedPlace.id}/u.jpg`],
   );
 
-  // Non-mod reporter reports photo and place
+  // Non-mod reporter cannot forge moderation status/review columns on insert
   await asUser(reporterId, "reporter@ucsc.edu");
+  await assert.rejects(
+    db.query(
+      "insert into public.photo_reports (photo_id, reason, status) values ($1, 'blurry', 'approved')",
+      [photo.id],
+    ),
+  );
+  await assert.rejects(
+    db.query(
+      "insert into public.comment_reports (comment_id, reason, reviewed_by_email) values ($1, 'spam', 'fake@ucsc.edu')",
+      [comment.id],
+    ),
+  );
+  await assert.rejects(
+    db.query(
+      "insert into public.place_reports (place_id, reason, reviewed_at) values ($1, 'closed', now())",
+      [place.id],
+    ),
+  );
+
+  // Storage object is readable by signed-in users while photo is active
+  const { rows: liveStorageRows } = await db.query(
+    "select name from storage.objects where bucket_id = 'place-photos' and name = $1",
+    [photoPath],
+  );
+  assert.deepEqual(liveStorageRows.map((r) => r.name), [photoPath]);
+
   await db.query(
     "insert into public.photo_reports (photo_id, reason, details) values ($1, 'blurry', 'Too dark')",
     [photo.id],
@@ -230,13 +280,31 @@ test("US-4.10-T-1 AC4 AC5 AC6: photo reports, moderation removal, report status 
   );
   assert.equal(hiddenComment.length, 0);
 
-  // Moderator CAN inspect deleted place/comment/photo
+  // Removed photo's Storage object is hidden from ordinary students AND author, but readable by moderators
+  const { rows: repStorageRows } = await db.query(
+    "select name from storage.objects where bucket_id = 'place-photos' and name = $1",
+    [photoPath],
+  );
+  assert.equal(repStorageRows.length, 0);
+  await asUser(studentId, "student@ucsc.edu");
+  const { rows: authorStorageRows } = await db.query(
+    "select name from storage.objects where bucket_id = 'place-photos' and name = $1",
+    [photoPath],
+  );
+  assert.equal(authorStorageRows.length, 0);
+
+  // Moderator CAN inspect deleted place/comment/photo and Storage object
   await asUser(devId, "dpham26@ucsc.edu");
   const { rows: devReadModComment } = await db.query(
     "select id from public.place_comments where id = $1",
     [comment.id],
   );
   assert.equal(devReadModComment.length, 1);
+  const { rows: modStorageRows } = await db.query(
+    "select name from storage.objects where bucket_id = 'place-photos' and name = $1",
+    [photoPath],
+  );
+  assert.deepEqual(modStorageRows.map((r) => r.name), [photoPath]);
 
   // Reviewer tries to undo Developer's action -> rejected!
   await asUser(reviewerId, "reviewer@ucsc.edu");
@@ -255,14 +323,20 @@ test("US-4.10-T-1 AC4 AC5 AC6: photo reports, moderation removal, report status 
     /Reviewers can only undo their own/,
   );
 
-  // Reviewer CAN undo their own photo removal -> filtered out from active history immediately
+  // Reviewer CAN undo their own photo removal -> filtered out from active history & Storage file readable again
   await db.query("select public.undo_moderation_action($1)", [revPhotoAction.id]);
   const { rows: remainingMy } = await db.query(
     "select * from public.get_moderation_history('my', 20)",
   );
   assert.ok(!remainingMy.some((a) => a.id === revPhotoAction.id));
+  await asUser(reporterId, "reporter@ucsc.edu");
+  const { rows: restoredStorageRows } = await db.query(
+    "select name from storage.objects where bucket_id = 'place-photos' and name = $1",
+    [photoPath],
+  );
+  assert.deepEqual(restoredStorageRows.map((r) => r.name), [photoPath]);
 
-  // Developer CAN undo Developer's place removal
+  // Developer CAN undo Developer's place removal, preserving yesterday's original created_at (does not consume today's cap)
   await asUser(devId, "dpham26@ucsc.edu");
   await db.query("select public.undo_moderation_action($1)", [devPlaceAction.id]);
   const {
@@ -271,6 +345,27 @@ test("US-4.10-T-1 AC4 AC5 AC6: photo reports, moderation removal, report status 
     place.id,
   ]);
   assert.equal(revertedPlace.deleted_at, null);
+  const {
+    rows: [restoredPoint],
+  } = await db.query(
+    "select created_at from public.user_points where user_id = $1 and reference_type = 'place' and reference_id = $2",
+    [studentId, String(place.id)],
+  );
+  assert.equal(restoredPoint.created_at.toISOString(), yesterdayIso);
+
+  await asUser(studentId, "student@ucsc.edu");
+  const {
+    rows: [newTodayPlace],
+  } = await db.query(
+    "insert into public.places (name, type, latitude, longitude) values ('Today Spot', 'bathroom', 37.02, -122.06) returning id",
+  );
+  const {
+    rows: [todayStatus],
+  } = await db.query(
+    "select points_awarded from public.get_contribution_point_status('place', $1)",
+    [String(newTodayPlace.id)],
+  );
+  assert.equal(todayStatus.points_awarded, 50);
 });
 
 test("US-4.10-T-1 AC8: moderation rollback cleans up soft-deleted items, roles, photo_reports, and ledger cleanly", async () => {

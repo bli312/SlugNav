@@ -25,6 +25,10 @@ create policy place_comments_read on public.place_comments
     )
   );
 
+drop policy if exists place_photo_files_read on storage.objects;
+create policy place_photo_files_read on storage.objects
+  for select to authenticated using (bucket_id = 'place-photos');
+
 -- Permanently remove soft-deleted photos and places before restoring unfiltered read policies.
 delete from public.place_photos where deleted_at is not null;
 delete from public.places where deleted_at is not null;
@@ -37,8 +41,8 @@ drop policy if exists places_read on public.places;
 create policy places_read on public.places
   for select to authenticated using (true);
 
-grant select on public.place_reports to authenticated;
-grant select on public.comment_reports to authenticated;
+grant select, insert on public.place_reports to authenticated;
+grant select, insert on public.comment_reports to authenticated;
 
 drop policy if exists photo_reports_insert on public.photo_reports;
 drop policy if exists photo_reports_read on public.photo_reports;

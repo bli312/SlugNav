@@ -26,7 +26,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select nullif(lower(btrim(current_setting('request.jwt.claim.email', true))), '');
+  select nullif(lower(btrim((select auth.jwt()) ->> 'email')), '');
 $$;
 
 revoke all on function public.current_user_email() from public, anon;
@@ -191,7 +191,7 @@ declare
   v_role text := lower(btrim(coalesce(new_role, '')));
   v_target_role text;
 begin
-  if v_actor_role <> 'owner' then
+  if v_actor_role is distinct from 'owner' then
     raise exception 'Only the owner can modify developer or reviewer roles.';
   end if;
   if v_role not in ('developer', 'reviewer') then
@@ -337,7 +337,7 @@ create table if not exists public.photo_reports (
 
 alter table public.photo_reports enable row level security;
 revoke all on public.photo_reports from public, anon, authenticated;
-grant insert on public.photo_reports to authenticated;
+grant insert (photo_id, user_id, reason, details) on public.photo_reports to authenticated;
 grant select (id, photo_id, user_id, reason, details, created_at, status, reviewed_by, reviewed_at)
   on public.photo_reports to authenticated;
 grant all on public.photo_reports to service_role;
@@ -350,12 +350,14 @@ create policy photo_reports_insert on public.photo_reports
   for insert to authenticated
   with check (user_id = (select auth.uid()));
 
--- Restrict moderator email columns from authenticated direct selects on place_reports & comment_reports
-revoke select on public.place_reports from authenticated;
+-- Restrict report column permissions on place_reports & comment_reports (hide reviewer emails and prevent forging moderation fields on insert)
+revoke select, insert on public.place_reports from authenticated;
+grant insert (place_id, user_id, reason, details) on public.place_reports to authenticated;
 grant select (id, place_id, user_id, reason, details, created_at, status, reviewed_by, reviewed_at)
   on public.place_reports to authenticated;
 
-revoke select on public.comment_reports from authenticated;
+revoke select, insert on public.comment_reports from authenticated;
+grant insert (comment_id, user_id, reason, details) on public.comment_reports to authenticated;
 grant select (id, comment_id, user_id, reason, details, created_at, status, reviewed_by, reviewed_at)
   on public.comment_reports to authenticated;
 
@@ -400,6 +402,31 @@ create policy place_comments_read on public.place_comments
     )
   );
 
+drop policy if exists place_photo_files_read on storage.objects;
+create policy place_photo_files_read on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'place-photos'
+    and (
+      public.is_moderator()
+      or exists (
+        select 1
+        from public.place_photos pp
+        where pp.storage_path = storage.objects.name
+          and pp.deleted_at is null
+      )
+      or (
+        (storage.foldername(name))[1] = (select auth.uid())::text
+        and not exists (
+          select 1
+          from public.place_photos pp
+          where pp.storage_path = storage.objects.name
+            and pp.deleted_at is not null
+        )
+      )
+    )
+  );
+
 -- 5. Moderation actions accountability ledger
 create table if not exists public.moderation_actions (
   id bigint generated always as identity primary key,
@@ -413,6 +440,7 @@ create table if not exists public.moderation_actions (
   original_points integer not null default 0,
   original_points_category text,
   original_points_description text,
+  original_points_created_at timestamptz,
   penalty_points integer not null default 0,
   target_owner_id uuid references auth.users(id) on delete set null,
   report_ids bigint[] not null default '{}',
@@ -645,6 +673,7 @@ declare
   v_orig_points integer := 0;
   v_orig_cat text;
   v_orig_desc text;
+  v_orig_created_at timestamptz;
   v_report_ids bigint[];
 begin
   if v_actor_role is null then
@@ -658,8 +687,8 @@ begin
   end if;
 
   if v_created_by is not null then
-    select points, category, description
-    into v_orig_points, v_orig_cat, v_orig_desc
+    select points, category, description, created_at
+    into v_orig_points, v_orig_cat, v_orig_desc, v_orig_created_at
     from public.user_points
     where user_id = v_created_by and reference_type = 'place' and reference_id = p_place_id::text
     limit 1;
@@ -690,13 +719,13 @@ begin
   insert into public.moderation_actions (
     target_type, target_id, target_label, action_type,
     actor_user_id, actor_email, actor_role,
-    original_points, original_points_category, original_points_description,
+    original_points, original_points_category, original_points_description, original_points_created_at,
     penalty_points, target_owner_id, report_ids
   )
   values (
     'place', p_place_id, v_name, 'remove',
     v_actor_uid, coalesce(v_actor_email, 'unknown'), v_actor_role,
-    coalesce(v_orig_points, 0), v_orig_cat, v_orig_desc,
+    coalesce(v_orig_points, 0), v_orig_cat, v_orig_desc, v_orig_created_at,
     case when v_created_by is not null then -25 else 0 end,
     v_created_by, v_report_ids
   );
@@ -765,6 +794,7 @@ declare
   v_orig_points integer := 0;
   v_orig_cat text;
   v_orig_desc text;
+  v_orig_created_at timestamptz;
   v_report_ids bigint[];
 begin
   if v_actor_role is null then
@@ -777,7 +807,8 @@ begin
     raise exception 'Comment not found or already deleted.';
   end if;
 
-  select points, category, description into v_orig_points, v_orig_cat, v_orig_desc
+  select points, category, description, created_at
+  into v_orig_points, v_orig_cat, v_orig_desc, v_orig_created_at
   from public.user_points
   where user_id = v_user_id and reference_type = 'comment' and reference_id = p_comment_id::text
   limit 1;
@@ -807,13 +838,13 @@ begin
   insert into public.moderation_actions (
     target_type, target_id, target_label, action_type,
     actor_user_id, actor_email, actor_role,
-    original_points, original_points_category, original_points_description,
+    original_points, original_points_category, original_points_description, original_points_created_at,
     penalty_points, target_owner_id, report_ids
   )
   values (
     'comment', p_comment_id, left(v_content, 80), 'remove',
     v_actor_uid, coalesce(v_actor_email, 'unknown'), v_actor_role,
-    coalesce(v_orig_points, 0), v_orig_cat, v_orig_desc,
+    coalesce(v_orig_points, 0), v_orig_cat, v_orig_desc, v_orig_created_at,
     -5, v_user_id, v_report_ids
   );
 end;
@@ -881,6 +912,7 @@ declare
   v_orig_points integer := 0;
   v_orig_cat text;
   v_orig_desc text;
+  v_orig_created_at timestamptz;
   v_report_ids bigint[];
 begin
   if v_actor_role is null then
@@ -894,7 +926,8 @@ begin
     raise exception 'Photo not found or already deleted.';
   end if;
 
-  select points, category, description into v_orig_points, v_orig_cat, v_orig_desc
+  select points, category, description, created_at
+  into v_orig_points, v_orig_cat, v_orig_desc, v_orig_created_at
   from public.user_points
   where user_id = v_user_id and reference_type = 'photo' and reference_id = p_photo_id::text
   limit 1;
@@ -924,13 +957,13 @@ begin
   insert into public.moderation_actions (
     target_type, target_id, target_label, action_type,
     actor_user_id, actor_email, actor_role,
-    original_points, original_points_category, original_points_description,
+    original_points, original_points_category, original_points_description, original_points_created_at,
     penalty_points, target_owner_id, report_ids
   )
   values (
     'photo', p_photo_id, 'Photo on ' || v_place_name, 'remove',
     v_actor_uid, coalesce(v_actor_email, 'unknown'), v_actor_role,
-    coalesce(v_orig_points, 0), v_orig_cat, v_orig_desc,
+    coalesce(v_orig_points, 0), v_orig_cat, v_orig_desc, v_orig_created_at,
     -10, v_user_id, v_report_ids
   );
 end;
@@ -1082,11 +1115,12 @@ begin
         where user_id = v_action.target_owner_id and reference_type = 'place_penalty' and reference_id = v_action.target_id::text;
         if v_action.original_points_category is not null then
           insert into public.user_points (
-            user_id, points, category, description, reference_type, reference_id
+            user_id, points, category, description, reference_type, reference_id, created_at
           )
           values (
             v_action.target_owner_id, v_action.original_points, v_action.original_points_category,
-            v_action.original_points_description, 'place', v_action.target_id::text
+            v_action.original_points_description, 'place', v_action.target_id::text,
+            coalesce(v_action.original_points_created_at, v_action.created_at, now())
           )
           on conflict (user_id, reference_type, reference_id) do nothing;
         end if;
@@ -1104,11 +1138,12 @@ begin
         where user_id = v_action.target_owner_id and reference_type = 'comment_penalty' and reference_id = v_action.target_id::text;
         if v_action.original_points_category is not null then
           insert into public.user_points (
-            user_id, points, category, description, reference_type, reference_id
+            user_id, points, category, description, reference_type, reference_id, created_at
           )
           values (
             v_action.target_owner_id, v_action.original_points, v_action.original_points_category,
-            v_action.original_points_description, 'comment', v_action.target_id::text
+            v_action.original_points_description, 'comment', v_action.target_id::text,
+            coalesce(v_action.original_points_created_at, v_action.created_at, now())
           )
           on conflict (user_id, reference_type, reference_id) do nothing;
         end if;
@@ -1126,11 +1161,12 @@ begin
         where user_id = v_action.target_owner_id and reference_type = 'photo_penalty' and reference_id = v_action.target_id::text;
         if v_action.original_points_category is not null then
           insert into public.user_points (
-            user_id, points, category, description, reference_type, reference_id
+            user_id, points, category, description, reference_type, reference_id, created_at
           )
           values (
             v_action.target_owner_id, v_action.original_points, v_action.original_points_category,
-            v_action.original_points_description, 'photo', v_action.target_id::text
+            v_action.original_points_description, 'photo', v_action.target_id::text,
+            coalesce(v_action.original_points_created_at, v_action.created_at, now())
           )
           on conflict (user_id, reference_type, reference_id) do nothing;
         end if;
