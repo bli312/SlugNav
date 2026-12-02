@@ -1,7 +1,8 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useMemo } from "react";
 import {
   Image,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   StyleSheet,
@@ -10,7 +11,7 @@ import {
 } from "react-native";
 
 import type { PlacePhoto } from "./photos";
-import { keyStep, stepIndex } from "./photoViewerInput";
+import { keyStep, stepIndex, swipeStep } from "./photoViewerInput";
 
 type Props = {
   photos: PlacePhoto[];
@@ -43,6 +44,24 @@ export default function PhotoViewer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, index, photos.length, onIndexChange]);
 
+  // Swiping the photo sideways (a finger, or a mouse drag on the web) moves
+  // between photos; taps still reach the photo and buttons.
+  const swipeHandlers = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_event, gesture) =>
+          Math.abs(gesture.dx) > 10 &&
+          Math.abs(gesture.dx) > Math.abs(gesture.dy),
+        onPanResponderRelease: (_event, gesture) => {
+          if (index === null) return;
+          const step = swipeStep(gesture.dx, gesture.dy);
+          const next = stepIndex(index, photos.length, step);
+          if (next !== index) onIndexChange(next);
+        },
+      }).panHandlers,
+    [index, photos.length, onIndexChange],
+  );
+
   if (index === null || !photo) return null;
   const position = `${index + 1} of ${photos.length}`;
 
@@ -57,12 +76,14 @@ export default function PhotoViewer({
       >
         {/* Clicks on the photo and controls stay inside the viewer. */}
         <Pressable accessible={false} onPress={() => {}} style={styles.content}>
-          <Image
-            accessibilityLabel={`Photo ${position} of ${placeName}`}
-            source={{ uri: photo.url }}
-            resizeMode="contain"
-            style={styles.image}
-          />
+          <View style={styles.image} {...swipeHandlers}>
+            <Image
+              accessibilityLabel={`Photo ${position} of ${placeName}`}
+              source={{ uri: photo.url }}
+              resizeMode="contain"
+              style={styles.fill}
+            />
+          </View>
           <Text style={styles.position}>{position}</Text>
           <View style={styles.controls}>
             <ViewerButton
@@ -115,6 +136,7 @@ const styles = StyleSheet.create({
   // Narrower than wide screens, so there is dark space to click on the sides.
   content: { flex: 1, width: "100%", maxWidth: 960, gap: 12 },
   image: { flex: 1, width: "100%" },
+  fill: { width: "100%", height: "100%" },
   position: { color: "#FFFFFF", textAlign: "center", fontSize: 15 },
   controls: { flexDirection: "row", justifyContent: "space-between", gap: 8 },
   button: {

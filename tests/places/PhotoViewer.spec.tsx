@@ -7,7 +7,7 @@ import {
   screen,
   userEvent,
 } from "@testing-library/react-native";
-import { Platform } from "react-native";
+import { PanResponder, Platform } from "react-native";
 
 import PhotoViewer from "../../src/components/places/PhotoViewer";
 import type { PlacePhoto } from "../../src/components/places/photos";
@@ -145,4 +145,39 @@ test("clicking the dark area around the photo closes the viewer, but clicking th
   await user.press(screen.getByTestId("photo-viewer-backdrop"));
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("1 of 3")).not.toBeOnTheScreen();
+});
+
+test("swiping the photo left shows the next photo and right the previous", async () => {
+  // Capture the viewer's swipe settings; a real gesture needs a touch screen.
+  const created: Parameters<typeof PanResponder.create>[0][] = [];
+  const realCreate = PanResponder.create;
+  jest.spyOn(PanResponder, "create").mockImplementation((config) => {
+    created.push(config);
+    return realCreate(config);
+  });
+  const swipe = async (dx: number, dy = 0) => {
+    const latest = created.at(-1)!;
+    const gesture = { dx, dy } as Parameters<
+      NonNullable<typeof latest.onPanResponderRelease>
+    >[1];
+    const event = {} as Parameters<
+      NonNullable<typeof latest.onPanResponderRelease>
+    >[0];
+    expect(latest.onMoveShouldSetPanResponder?.(event, gesture)).toBe(
+      Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy),
+    );
+    await act(async () => latest.onPanResponderRelease?.(event, gesture));
+  };
+
+  await render(<Viewer start={0} />);
+  await swipe(-80);
+  expect(screen.getByText("2 of 3")).toBeOnTheScreen();
+  await swipe(-80);
+  await swipe(-80);
+  expect(screen.getByText("3 of 3")).toBeOnTheScreen();
+  await swipe(80);
+  expect(screen.getByText("2 of 3")).toBeOnTheScreen();
+  await swipe(20, 90);
+  expect(screen.getByText("2 of 3")).toBeOnTheScreen();
+  jest.restoreAllMocks();
 });
