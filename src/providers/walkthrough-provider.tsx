@@ -7,7 +7,7 @@ import React, {
   useState,
   type PropsWithChildren,
 } from "react";
-import { useRouter } from "expo-router";
+import { usePathname, useRouter } from "expo-router";
 
 import WalkthroughModal, {
   type WalkthroughTarget,
@@ -20,6 +20,8 @@ import { useAuth, useOptionalAuth } from "./auth-provider";
 
 const readAuth =
   typeof useOptionalAuth === "function" ? useOptionalAuth : useAuth;
+const readPathname =
+  typeof usePathname === "function" ? usePathname : () => null;
 
 export type WalkthroughBannerStep = "classes" | "map" | null;
 
@@ -39,6 +41,7 @@ export function WalkthroughProvider({ children }: PropsWithChildren) {
   const auth = readAuth();
   const userId = auth?.session?.user?.id ?? null;
   const router = useRouter();
+  const pathname = readPathname();
 
   const [visible, setVisible] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
@@ -81,6 +84,19 @@ export function WalkthroughProvider({ children }: PropsWithChildren) {
     }
   }, [userId]);
 
+  const navigateToMapWithoutDuplicate = useCallback(() => {
+    if (pathname === "/") return;
+    if (typeof router.dismissTo === "function") {
+      router.dismissTo("/");
+      return;
+    }
+    if (typeof router.replace === "function") {
+      router.replace("/");
+      return;
+    }
+    router.push("/");
+  }, [pathname, router]);
+
   const handleAction = useCallback(
     (target: WalkthroughTarget) => {
       if (target === "/classes") {
@@ -92,13 +108,13 @@ export function WalkthroughProvider({ children }: PropsWithChildren) {
       if (target === "/") {
         setVisible(false);
         setBanner("map");
-        router.push("/");
+        navigateToMapWithoutDuplicate();
         return;
       }
       closeAndComplete();
       router.push(target);
     },
-    [closeAndComplete, router],
+    [closeAndComplete, navigateToMapWithoutDuplicate, router],
   );
 
   const resumeFromBanner = useCallback(
@@ -108,10 +124,10 @@ export function WalkthroughProvider({ children }: PropsWithChildren) {
       setStepIndex(nextStepIndex);
       setVisible(true);
       if (from === "classes") {
-        router.push("/");
+        navigateToMapWithoutDuplicate();
       }
     },
-    [banner, router],
+    [banner, navigateToMapWithoutDuplicate],
   );
 
   return (

@@ -51,8 +51,8 @@ const STEPS: Step[] = [
       "Start on the Classes page to build your personal course schedule.",
     bullets: [
       "Open Browse classes to search official UCSC courses and tap Save.",
-      "Use Add class to enter a custom class, section, or meeting time manually.",
-      "Tap any saved class to see its room details and jump straight to it on the map.",
+      "Use Add a manual class to enter a custom class, section, or meeting time manually.",
+      "Open the map and search for your class code to find its classroom.",
     ],
     previewImage: require("../../assets/slugnav-classes-preview.png"),
     actionLabel: "Go to Classes",

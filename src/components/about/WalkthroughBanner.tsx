@@ -22,7 +22,7 @@ const COPY: Record<
   classes: {
     stepLabel: "Walkthrough · Step 2 of 5",
     message:
-      "Browse classes or tap + Add class to build your schedule, then continue to the map.",
+      "Open Browse classes or tap Add a manual class to build your schedule, then continue to the map.",
     nextLabel: "Next: Map & Search",
     nextStepIndex: 2,
   },

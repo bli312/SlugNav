@@ -15,12 +15,25 @@ import {
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+const mockDismissTo = jest.fn();
 const mockMemoryStore = new Map<string, string>();
+let mockPathname = "/";
 
 jest.mock("expo-router", () => ({
+  usePathname: () => mockPathname,
   useRouter: () => ({
-    push: mockPush,
-    replace: mockReplace,
+    push: (path: string) => {
+      mockPush(path);
+      mockPathname = path;
+    },
+    replace: (path: string) => {
+      mockReplace(path);
+      mockPathname = path;
+    },
+    dismissTo: (path: string) => {
+      mockDismissTo(path);
+      mockPathname = path;
+    },
   }),
 }));
 
@@ -68,6 +81,7 @@ function HomeStub({ userId }: { userId: string }) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockMemoryStore.clear();
+  mockPathname = "/";
   optionalAuth.mockReturnValue({
     session: { user: { id: "new-slug", email: "slug@ucsc.edu" } },
   });
@@ -128,10 +142,18 @@ test("US-4.5-T-1 supports cross-page guided flow from Classes back to Map and ma
   expect(getByText("Walkthrough · Step 2 of 5")).toBeTruthy();
 
   await fireEvent.press(getByRole("button", { name: "Next: Map & Search" }));
-  expect(mockPush).toHaveBeenCalledWith("/");
+  expect(mockDismissTo).toHaveBeenCalledWith("/");
+  expect(mockPush).not.toHaveBeenCalledWith("/");
   expect(getByText("2. Search on the campus map")).toBeTruthy();
 
+  mockDismissTo.mockClear();
+  mockReplace.mockClear();
+  mockPush.mockClear();
+
   await fireEvent.press(getByRole("button", { name: "Go to Map" }));
+  expect(mockDismissTo).not.toHaveBeenCalled();
+  expect(mockReplace).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
   expect(getByText("Walkthrough · Step 3 of 5")).toBeTruthy();
 
   await fireEvent.press(

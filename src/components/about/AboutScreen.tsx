@@ -20,7 +20,7 @@ const GUIDE_ITEMS: GuideItem[] = [
     icon: "google-classroom",
     title: "1. Classes & Schedule",
     description:
-      "Open the Classes page to browse UCSC courses or add your own custom class. Save courses to build your schedule and tap a class to view its classroom details.",
+      "Open the Classes page to browse UCSC courses or tap Add a manual class. Save courses to build your schedule, then open the map and search for your class code to find its classroom.",
   },
   {
     icon: "map-search-outline",

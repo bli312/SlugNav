@@ -66,6 +66,14 @@ test("US-4.5-T-1 walks through preview steps before login without exposing comme
 
   await fireEvent.press(getByRole("button", { name: "Next" }));
   expect(getByText("1. Add your schedule on Classes")).toBeTruthy();
+  expect(
+    getByText(/Add a manual class to enter a custom class/i),
+  ).toBeTruthy();
+  expect(
+    getByText(
+      "Open the map and search for your class code to find its classroom.",
+    ),
+  ).toBeTruthy();
   expect(queryByRole("button", { name: "Go to Classes" })).toBeNull();
 
   await fireEvent.press(getByRole("button", { name: "Next" }));
