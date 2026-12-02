@@ -1,4 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import {
+  getAnonymousSlug,
+  getDisplayNamesMap,
+} from "../leaderboard/leaderboard.ts";
 
 export const PLACE_PHOTOS_BUCKET = "place-photos";
 export const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
@@ -17,6 +21,7 @@ export type PlacePhoto = {
   id: number;
   placeId: number;
   userId: string;
+  authorName?: string;
   storagePath: string;
   createdAt: string;
   url: string;
@@ -49,11 +54,14 @@ function randomId(): string {
   );
 }
 
-async function signedInUserId(client: SupabaseClient): Promise<string> {
+async function signedInUserId(
+  client: SupabaseClient,
+  signedOutMessage = "Sign in to add photos.",
+): Promise<string> {
   const {
     data: { session },
   } = await client.auth.getSession();
-  if (!session?.user.id) throw new Error("Sign in to add photos.");
+  if (!session?.user.id) throw new Error(signedOutMessage);
   return session.user.id;
 }
 
@@ -136,18 +144,61 @@ export async function getPlacePhotos(
   if (error) throw new Error("Could not load photos.");
   const rows = (data ?? []) as PhotoRow[];
   if (!rows.length) return [];
+  const urls = await signedUrls(client, rows, "Could not load photos.");
+  const namesMap = await getDisplayNamesMap(
+    client,
+    rows.map((row) => row.user_id),
+  );
+  return rows.map((row) => ({
+    ...toPhoto(row, urls.get(row.storage_path) ?? ""),
+    authorName: namesMap[row.user_id] ?? getAnonymousSlug(row.user_id),
+  }));
+}
 
-  const { data: signed, error: signError } = await client.storage
+export type MyPhoto = PlacePhoto & { placeName: string };
+
+// The signed-in student's own photos across all places, newest first, each
+// with its place's name and a signed URL valid for one hour.
+export async function getMyPhotos(client: SupabaseClient): Promise<MyPhoto[]> {
+  const userId = await signedInUserId(client, "Sign in to see your photos.");
+  const { data, error } = await client
+    .from("place_photos")
+    .select(`${photoColumns}, places(name)`)
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false });
+  if (error) throw new Error("Could not load your photos.");
+  const rows = (data ?? []) as Array<PhotoRow & { places: PlaceName }>;
+  if (!rows.length) return [];
+  const urls = await signedUrls(client, rows, "Could not load your photos.");
+  return rows.map((row) => ({
+    ...toPhoto(row, urls.get(row.storage_path) ?? ""),
+    placeName: placeNameOf(row.places),
+  }));
+}
+
+// Supabase returns one place per photo; without generated database types its
+// type says a list, so accept either.
+type PlaceName = { name: string } | { name: string }[] | null;
+
+function placeNameOf(place: PlaceName): string {
+  const first = Array.isArray(place) ? place[0] : place;
+  return first?.name ?? "Unknown place";
+}
+
+// Signed URLs (valid for one hour) for each row's file, keyed by its path.
+async function signedUrls(
+  client: SupabaseClient,
+  rows: PhotoRow[],
+  errorMessage: string,
+): Promise<Map<string | null, string | null>> {
+  const { data, error } = await client.storage
     .from(PLACE_PHOTOS_BUCKET)
     .createSignedUrls(
       rows.map((row) => row.storage_path),
       SIGNED_URL_SECONDS,
     );
-  if (signError) throw new Error("Could not load photos.");
-  const urls = new Map(
-    (signed ?? []).map((item) => [item.path, item.signedUrl]),
-  );
-  return rows.map((row) => toPhoto(row, urls.get(row.storage_path) ?? ""));
+  if (error) throw new Error(errorMessage);
+  return new Map((data ?? []).map((item) => [item.path, item.signedUrl]));
 }
 
 // Deletes the row first: access rules only let the uploader delete it, so if

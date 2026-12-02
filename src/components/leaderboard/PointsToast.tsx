@@ -13,8 +13,16 @@ export interface PointsToastData {
   message: string;
 }
 
+export interface PointsToastOptions {
+  allowZero?: boolean;
+}
+
 export interface PointsToastContextType {
-  showPointsToast: (points: number, message: string) => void;
+  showPointsToast: (
+    points: number,
+    message: string,
+    options?: PointsToastOptions,
+  ) => void;
   hidePointsToast: () => void;
   toast: PointsToastData | null;
   registerModal: () => () => void;
@@ -65,6 +73,9 @@ export function PointsToastView() {
 
   if (!toast) return null;
 
+  const isZero = toast.points === 0;
+  const pointsLabel = isZero ? "+0 Points" : `+${toast.points} Points!`;
+
   return (
     <View style={styles.toastOverlay} pointerEvents="box-none">
       <Animated.View
@@ -79,15 +90,19 @@ export function PointsToastView() {
         <Pressable
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
-          accessibilityLabel={`Earned ${toast.points} points. ${toast.message}. Tap to dismiss.`}
+          accessibilityLabel={
+            isZero
+              ? `0 points. ${toast.message}. Tap to dismiss.`
+              : `Earned ${toast.points} points. ${toast.message}. Tap to dismiss.`
+          }
           onPress={hidePointsToast}
           style={styles.toastCard}
         >
           <View style={styles.iconCircle}>
-            <Text style={styles.badgeIcon}>🎉</Text>
+            <Text style={styles.badgeIcon}>{isZero ? "ℹ️" : "🎉"}</Text>
           </View>
-          <Text style={styles.pointsText}>+{toast.points} Points!</Text>
-          <Text style={styles.messageText} numberOfLines={2}>
+          <Text style={styles.pointsText}>{pointsLabel}</Text>
+          <Text style={styles.messageText} numberOfLines={3}>
             {toast.message}
           </Text>
           <Text style={styles.dismissHint}>Tap to dismiss</Text>
@@ -114,8 +129,8 @@ export function PointsToastProvider({
   }, []);
 
   const showPointsToast = useCallback(
-    (points: number, message: string) => {
-      if (points <= 0) return;
+    (points: number, message: string, options?: PointsToastOptions) => {
+      if (points < 0 || (points === 0 && !options?.allowZero)) return;
       if (timerRef.current) {
         clearTimeout(timerRef.current);
       }

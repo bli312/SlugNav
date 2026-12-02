@@ -5,7 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "@/providers/auth-provider";
 
-import AccountHeader from "@/components/AccountHeader";
+import AccountHeader from "@/components/account_header/AccountHeader";
 import CampusSearch from "@/components/search/CampusSearch";
 
 export default function CampusMap() {
@@ -13,6 +13,11 @@ export default function CampusMap() {
   const router = useRouter();
   return (
     <SafeAreaView style={styles.container}>
+      {error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      )}
       {/* Navigation Bar (NavBar) */}
       <AccountHeader
         userEmail={session?.user.email}
@@ -23,12 +28,6 @@ export default function CampusMap() {
         onNavigateLeaderboard={() => router.push("/leaderboard")}
         onNavigateSettings={() => router.push("/settings")}
       />
-      {error && (
-        <Text accessibilityRole="alert" style={styles.error}>
-          {error}
-        </Text>
-      )}
-
       <CampusSearch />
     </SafeAreaView>
   );

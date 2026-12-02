@@ -106,6 +106,16 @@ the dashboard. Name it `walking-route`, copy `index.ts` and `handler.ts` from
 `supabase/functions/walking-route/` into matching files in the editor, and deploy.
 Keep JWT verification enabled. Keep the dashboard code in sync with this repository.
 
+### Weekly schedule
+
+Open **My schedule** in Classes to see saved classes in **Calendar view** or
+**List view**. The calendar shows Monday–Sunday in Pacific time, starting with
+8 AM–8 PM and expanding for earlier or later meetings. Tap a meeting for its
+full details and **Remove** action. Classes without usable times appear under
+**Time unavailable**, where they can also be removed. Both views share **Search
+classes**. Removing a class removes all its meetings from your schedule; removing
+a manual class deletes its private details.
+
 ### Notifications
 
 Call `sendNotification(title, body)` from `@/lib/notifications` to request an
@@ -152,6 +162,9 @@ silence alerts, and powered-off occurrences are not replayed by the app.
 | `npm test` | Run unit, component, and database tests locally |
 | `npm run test:coverage` | Run tests with coverage reports in `coverage/` |
 | `npm run export` | Check production bundling for iOS, Android, and web |
+| `npm run scrape:local` | Scrapes class info off PISA UCSC and puts it onto your browser |
+| `npm run scrape:export` | Scrapes class info off PISA UCSC and puts it onto Supabase Database |
+| `npm run locations:export` | Grabs known locations and imports it into Supabase Database |
 | `npm run check:scripts` | Run TypeScript, ESLint, and tests with coverage |
 
 Bundling does not test native device behavior.

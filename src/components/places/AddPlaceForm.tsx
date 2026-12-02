@@ -7,6 +7,7 @@ import type { MapLocation } from "../leaflet/mapLocation";
 import { createPlace, type Place } from "./places";
 import PlaceTypePicker from "./PlaceTypePicker";
 import { usePointsToast } from "../leaderboard/PointsToast";
+import { getContributionPointStatus } from "../leaderboard/leaderboard";
 
 type Props = {
   location: MapLocation | null;
@@ -28,8 +29,18 @@ export default function AddPlaceForm({ location, onSaved, onCancel }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const savedPlace = await createPlace(getSupabase(), name, type, location);
-      showPointsToast(50, `Added campus place: ${savedPlace.name}`);
+      const client = getSupabase();
+      const savedPlace = await createPlace(client, name, type, location);
+      const status = await getContributionPointStatus(
+        client,
+        "place",
+        String(savedPlace.id),
+        50,
+        `Added campus place: ${savedPlace.name}`,
+      );
+      showPointsToast(status.points, status.message, {
+        allowZero: status.allowZero,
+      });
       onSaved(savedPlace);
     } catch (cause) {
       setError(
