@@ -7,13 +7,13 @@ import {
   removeClass,
   saveClass,
 } from "./GetClasses";
-import type { ManualClassDraft, Class } from "./types.ts";
+import type { ManualClassDraft, Class, ClassError } from "./types.ts";
 
 export default function useClasses(userId: string) {
   const { refresh: refreshReminders } = useReminders();
   const [classes, setClasses] = useState<Class[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ClassError | null>(null);
   const [pendingIds, setPendingIds] = useState(new Set<string>());
   const updating = useRef(new Set<string>());
 
@@ -24,7 +24,7 @@ export default function useClasses(userId: string) {
         const result = await getClasses(getSupabase());
         if (active) setClasses(result);
       } catch {
-        if (active) setError("Could not load classes.");
+        if (active) setError({ message: "Could not load classes." });
       } finally {
         if (active) setLoading(false);
       }
@@ -52,9 +52,10 @@ export default function useClasses(userId: string) {
       );
       void refreshReminders();
     } catch {
-      setError(
-        `Could not ${remove ? "remove" : "save"} the class. Please try again.`,
-      );
+      setError({
+        classId: item.id,
+        message: `Could not ${remove ? "remove" : "save"} the class. Please try again.`,
+      });
     } finally {
       updating.current.delete(item.id);
       setPendingIds(new Set(updating.current));

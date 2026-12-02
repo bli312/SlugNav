@@ -106,6 +106,16 @@ the dashboard. Name it `walking-route`, copy `index.ts` and `handler.ts` from
 `supabase/functions/walking-route/` into matching files in the editor, and deploy.
 Keep JWT verification enabled. Keep the dashboard code in sync with this repository.
 
+### Weekly schedule
+
+Open **My schedule** in Classes to see saved classes in **Calendar view** or
+**List view**. The calendar shows Monday–Sunday in Pacific time, starting with
+8 AM–8 PM and expanding for earlier or later meetings. Tap a meeting for its
+full details and **Remove** action. Classes without usable times appear under
+**Time unavailable**, where they can also be removed. Both views share **Search
+classes**. Removing a class removes all its meetings from your schedule; removing
+a manual class deletes its private details.
+
 ### Notifications
 
 Call `sendNotification(title, body)` from `@/lib/notifications` to request an

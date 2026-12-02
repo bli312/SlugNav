@@ -1,4 +1,4 @@
-import type { Class } from "./types.ts";
+import type { Class, ClassMeeting } from "./types.ts";
 import { weekdays } from "./manualClass.ts";
 
 export function matchesClass(item: Class, search: string): boolean {
@@ -33,7 +33,7 @@ export type ClassRow = {
 };
 
 export function toClass(row: ClassRow): Class {
-  const meetings = [...row.class_meetings]
+  const meetings: ClassMeeting[] = [...row.class_meetings]
     .sort((a, b) => a.id - b.id)
     .map((meeting) => ({
       days:
@@ -48,6 +48,9 @@ export function toClass(row: ClassRow): Class {
               ? `Until ${meeting.end_time.slice(0, 5)}`
               : null,
       location: meeting.location_text,
+      daysOfWeek: meeting.days_of_week,
+      startTime: meeting.start_time,
+      endTime: meeting.end_time,
     }));
 
   // Imported classes can have raw meeting text before structured meetings are available.
