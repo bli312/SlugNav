@@ -27,4 +27,7 @@ alter table public.places drop constraint places_type_check;
 alter table public.places add constraint places_type_check
   check (type in ('classroom', 'bathroom', 'water_fountain'));
 
+alter policy places_create on public.places
+  with check (created_by = (select auth.uid()));
+
 commit;

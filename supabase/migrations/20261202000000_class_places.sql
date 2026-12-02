@@ -4,6 +4,12 @@ alter table public.places drop constraint places_type_check;
 alter table public.places add constraint places_type_check
   check (type in ('classroom', 'building', 'bathroom', 'water_fountain'));
 
+alter policy places_create on public.places
+  with check (
+    created_by = (select auth.uid())
+    and type in ('classroom', 'bathroom', 'water_fountain')
+  );
+
 -- Import metadata keeps repeated imports stable and preserves PISA's room aliases.
 -- Existing column grants prevent students from supplying this metadata.
 alter table public.places

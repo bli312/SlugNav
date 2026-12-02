@@ -107,7 +107,7 @@ schedules or manual classes. `updated_at` records the import time.
 
 The source is Ian's hand-entered [location mappings](../src/components/places/data/Locations.ts), [room coordinates](../src/components/places/data/RoomLocations.ts), and [building coordinates](../src/components/places/data/BuildingLocations.ts). The room file references Google Maps and UCSC's campus map; it does not record provenance for every coordinate. A known incorrect B206 room coordinate is omitted, so that room uses its building.
 
-Known room coordinates create `classroom` places. Rooms without usable coordinates share a `building` place. `classes.place_id` is the sole reference: neither table has a `building_id`, and classes have no `classroom_id`.
+Known room coordinates create `classroom` places. Rooms without usable coordinates share a `building` place. Students can search imported buildings and use them for routes. Students can add classrooms, bathrooms, and water fountains. `classes.place_id` is the sole reference: neither table has a `building_id`, and classes have no `classroom_id`.
 
 Imported places have a unique `import_key` and a `pisa_names` array of room aliases. Only backend imports can write this metadata. Reimports update the same place IDs, preserving feedback and photos, and move class links from a building to a classroom when room coordinates become available. User-created places and private manual classes are left alone.
 

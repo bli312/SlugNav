@@ -185,19 +185,24 @@ test("students can read buildings but cannot run the import, forge mapping metad
   await assert.rejects(importPlaces(), { code: "42501" });
   await assert.rejects(
     db.query(
-      "insert into public.places(name, type, latitude, longitude, import_key) values ('Forged', 'building', 37, -122, 'pisa:building')",
+      "insert into public.places(name, type, latitude, longitude, import_key) values ('Forged', 'classroom', 37, -122, 'pisa:classroom')",
     ),
     { code: "42501" },
   );
   await assert.rejects(
     db.query(
-      "insert into public.places(name, type, latitude, longitude, pisa_names) values ('Forged', 'building', 37, -122, '{sample 101}')",
+      "insert into public.places(name, type, latitude, longitude, pisa_names) values ('Forged', 'classroom', 37, -122, '{sample 101}')",
     ),
     { code: "42501" },
   );
-  await db.query(
-    "insert into public.places(name, type, latitude, longitude) values ('User building', 'building', 37, -122)",
-  );
+  const addPlace = (type) =>
+    db.query(
+      "insert into public.places(name, type, latitude, longitude) values ('Student place', $1, 37, -122)",
+      [type],
+    );
+  await assert.rejects(addPlace("building"), { code: "42501" });
+  for (const type of ["classroom", "bathroom", "water_fountain"])
+    await addPlace(type);
   const created = await db.query(
     "select public.create_manual_class('My private class') as result",
   );

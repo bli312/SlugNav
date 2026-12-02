@@ -1,12 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isMapLocation, type MapLocation } from "../leaflet/mapLocation.ts";
 
-export const placeTypes = {
+export const studentPlaceTypes = {
   classroom: "Classroom",
-  building: "Building",
   bathroom: "Bathroom",
   water_fountain: "Water fountain",
 } as const;
+export const placeTypes = { ...studentPlaceTypes, building: "Building" } as const;
 export type PlaceType = keyof typeof placeTypes;
 export type Place = MapLocation & { id: number; name: string; type: PlaceType };
 
@@ -33,7 +33,8 @@ export async function createPlace(
   location: MapLocation | null,
 ): Promise<Place> {
   if (!name.trim()) throw new Error("Enter a place name.");
-  if (!Object.hasOwn(placeTypes, type)) throw new Error("Choose a place type.");
+  if (!Object.hasOwn(studentPlaceTypes, type))
+    throw new Error("Choose a place type.");
   if (!isMapLocation(location))
     throw new Error("Choose a location on the map.");
   const { data, error } = await client
