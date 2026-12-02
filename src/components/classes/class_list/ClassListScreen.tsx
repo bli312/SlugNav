@@ -34,6 +34,12 @@ function ClassesForUser({ userId }: { userId: string }) {
   const [showManual, setShowManual] = useState(false);
   const [search, setSearch] = useState("");
 
+  function handleViewChange(nextView: ClassView) {
+    if (nextView === view) return;
+    setView(nextView);
+    setSearch("");
+  }
+
   if (showManual) {
     return (
       <ManualClassForm
@@ -65,7 +71,7 @@ function ClassesForUser({ userId }: { userId: string }) {
     <View style={styles.header}>
       <ClassListHeader
         view={view}
-        onViewChange={setView}
+        onViewChange={handleViewChange}
         error={loadError}
         onAddManual={() => setShowManual(true)}
       />
