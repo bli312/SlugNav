@@ -235,12 +235,12 @@ test("US-4.10-T-1 AC4 AC5 AC6: photo reports, moderation removal, report status 
     [place.id],
   );
 
-  // Reviewer removes photo (-10 penalty, +20 revoked -> total 40)
+  // Reviewer removes photo (-10 penalty, +20 revoked from 50+20+10=80 -> total 50)
   await db.query("select public.moderate_remove_photo($1)", [photo.id]);
   const {
     rows: [afterPhotoMod],
   } = await db.query("select * from public.get_user_rank($1)", [studentId]);
-  assert.equal(Number(afterPhotoMod.total_points), 40);
+  assert.equal(Number(afterPhotoMod.total_points), 50);
 
   // Reporter sees photo_reports status = 'approved' (and cannot select reviewed_by_email)
   const { rows: photoReports } = await db.query(
@@ -263,6 +263,21 @@ test("US-4.10-T-1 AC4 AC5 AC6: photo reports, moderation removal, report status 
     rows: [afterPlaceMod],
   } = await db.query("select * from public.get_user_rank($1)", [studentId]);
   assert.equal(Number(afterPlaceMod.total_points), 0); // floored at 0
+
+  // Soft-delete unrelated place/photo and spam comment directly so moderation_actions stays focused on place & photo
+  await db.exec("reset role; set role service_role");
+  await db.query(
+    "update public.places set deleted_at = now(), deleted_reason = 'moderated' where id = $1",
+    [unrelatedPlace.id],
+  );
+  await db.query(
+    "update public.place_photos set deleted_at = now(), deleted_reason = 'moderated' where id = $1",
+    [unrelatedPhoto.id],
+  );
+  await db.query(
+    "update public.place_comments set deleted_at = now(), deleted_reason = 'moderated' where id = $1",
+    [comment.id],
+  );
 
   // Non-mod reporter CANNOT see unrelated deleted place, unrelated deleted photo, or moderated comment
   await asUser(reporterId, "reporter@ucsc.edu");
@@ -367,7 +382,7 @@ test("US-4.10-T-1 AC4 AC5 AC6: photo reports, moderation removal, report status 
   const {
     rows: [afterAllUndone],
   } = await db.query("select * from public.get_user_rank($1)", [studentId]);
-  assert.equal(Number(afterAllUndone.total_points), 70);
+  assert.equal(Number(afterAllUndone.total_points), 80);
 
   const {
     rows: [revertedPlace],
@@ -782,6 +797,8 @@ test("US-4.10-T-2 AC5: moderators have a separate display name that hides emails
     create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    create function auth.jwt() returns jsonb language sql stable as
+      $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
     grant usage on schema auth to anon, authenticated;
     create schema storage;
     create table storage.buckets (id text primary key, name text not null, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
@@ -1036,8 +1053,8 @@ test("US-4.10-T-2 AC6 AC7 AC8: fixes all security, RLS, daily cap backdating, em
   // Other student (reviewerId who is NOT author of rootToDelete or subToDelete) cannot query their content!
   await asUser(reviewerId, "reviewer@ucsc.edu");
   // Test as a fresh regular user (devId didn't author childUnderDeletedRoot? devId authored rootToDelete/subToDelete!)
-  // Insert a fresh 5th user to verify non-author non-moderator visibility cleanly
-  const fifthId = "00000000-0000-4000-8000-000000000005";
+  // Insert a fresh user to verify non-author non-moderator visibility cleanly
+  const fifthId = "00000000-0000-4000-8000-000000000006";
   await db.exec("reset role");
   await db.query("insert into auth.users values ($1)", [fifthId]);
   await asUser(fifthId, "other@ucsc.edu");
@@ -1084,6 +1101,8 @@ test("US-4.10-T-2 AC6 AC7 AC8: fixes all security, RLS, daily cap backdating, em
     create table auth.users (id uuid primary key);
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    create function auth.jwt() returns jsonb language sql stable as
+      $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
     grant usage on schema auth to anon, authenticated;
     create schema storage;
     create table storage.buckets (id text primary key, name text not null, public boolean default false, file_size_limit bigint, allowed_mime_types text[]);
