@@ -599,7 +599,13 @@ test("US-4.10-T-1 AC2 US-4.10-T-2 AC4: photo reporting helpers validate reasons 
         },
         select: () => ({
           eq: () => ({
-            in: async () => ({ data: [{ photo_id: 4 }], error: null }),
+            in: () => ({
+              is: async (column, value) => {
+                // Only open reports count toward "already reported".
+                assert.deepEqual([column, value], ["closed_at", null]);
+                return { data: [{ photo_id: 4 }], error: null };
+              },
+            }),
           }),
         }),
       };

@@ -15,6 +15,11 @@ jest.mock("@/providers/auth-provider", () => ({
   useOptionalAuth: () => ({ session: mockAuthUser ? { user: mockAuthUser } : null }),
 }));
 jest.mock("@/lib/supabase", () => ({ getSupabase: () => ({}) }));
+// My photos has its own tests; here we only check the tab shows it.
+jest.mock("../../src/components/places/MyPhotosScreen", () => {
+  const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
+  return () => <Text>My photos list</Text>;
+});
 jest.mock("../../src/components/places/feedback", () => ({
   ...jest.requireActual<typeof import("../../src/components/places/feedback")>(
     "../../src/components/places/feedback",
@@ -183,4 +188,19 @@ test("shows error banner when fetching submissions fails", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Network timeout loading submissions",
   );
+});
+
+test("My photos is a tab next to Comments, Votes & Likes, and Reports", async () => {
+  const user = userEvent.setup();
+  await render(<FeedbackReportsScreen />);
+  const tab = await screen.findByRole("tab", { name: "My photos" });
+  expect(screen.queryByText("My photos list")).not.toBeOnTheScreen();
+
+  await user.press(tab);
+  expect(screen.getByText("My photos list")).toBeOnTheScreen();
+  expect(screen.queryByText("Quiet room during mornings")).not.toBeOnTheScreen();
+
+  await user.press(screen.getByRole("tab", { name: "Comments (1)" }));
+  expect(screen.getByText("Quiet room during mornings")).toBeOnTheScreen();
+  expect(screen.queryByText("My photos list")).not.toBeOnTheScreen();
 });

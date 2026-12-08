@@ -240,15 +240,14 @@ export async function getUserReportedPhotoIds(
     return [];
   }
   try {
-    const query = client
+    // Only open reports count; once a moderator closes a report, the student
+    // can report the photo again.
+    const { data, error } = await client
       .from("photo_reports")
       .select("photo_id")
       .eq("user_id", userId)
-      .in("photo_id", photoIds);
-    const { data, error } =
-      typeof (query as unknown as { is?: unknown }).is === "function"
-        ? await query.is("closed_at", null)
-        : await query;
+      .in("photo_id", photoIds)
+      .is("closed_at", null);
     if (error || !Array.isArray(data)) return [];
     return data.map((row: { photo_id: number }) => Number(row.photo_id));
   } catch {
