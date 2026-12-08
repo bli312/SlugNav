@@ -47,12 +47,13 @@ import {
   type ModeratorProfile,
 } from "./moderation";
 import ModerationPanel from "./ModerationPanel";
+import MyPhotosScreen from "./MyPhotosScreen";
 import { colors, surfaces, typography } from "../ui/theme";
 import Tabs from "../ui/Tabs";
 import Button from "../ui/Button";
 import EmptyState from "../ui/EmptyState";
 
-type Tab = "comments" | "votes" | "reports" | "moderation";
+type Tab = "comments" | "votes" | "reports" | "photos" | "moderation";
 
 type Props = {
   onViewPlaceOnMap?: (placeId: number) => void;
@@ -472,6 +473,7 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
     { value: "comments", label: `Comments (${commentsCount})` },
     { value: "votes", label: `Votes & Likes (${votesCount})` },
     { value: "reports", label: `Reports (${reportsCount})` },
+    { value: "photos", label: "My photos" },
   ];
   if (modProfile.isMod) {
     tabOptions.push({
@@ -500,62 +502,67 @@ export default function FeedbackReportsScreen({ onViewPlaceOnMap }: Props) {
         </Text>
       )}
 
-      {/* Content */}
-      <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent}>
-        {activeTab === "comments" && (
-          <CommentsList
-            comments={submissions?.comments ?? []}
-            onDelete={handleDeleteComment}
-          />
-        )}
+      {/* My photos manages its own scrolling list, so it sits outside the
+          ScrollView. */}
+      {activeTab === "photos" ? (
+        <MyPhotosScreen />
+      ) : (
+        <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent}>
+          {activeTab === "comments" && (
+            <CommentsList
+              comments={submissions?.comments ?? []}
+              onDelete={handleDeleteComment}
+            />
+          )}
 
-        {activeTab === "votes" && (
-          <VotesList
-            votes={submissions?.votes ?? []}
-            onDelete={handleDeleteVote}
-          />
-        )}
+          {activeTab === "votes" && (
+            <VotesList
+              votes={submissions?.votes ?? []}
+              onDelete={handleDeleteVote}
+            />
+          )}
 
-        {activeTab === "reports" && (
-          <ReportsList
-            reports={submissions?.reports ?? []}
-            replyInputs={reportReplyInputs}
-            onReplyInputChange={(key, val) =>
-              setReportReplyInputs((prev) => ({ ...prev, [key]: val }))
-            }
-            onSendReply={(item) => void handleReplyOwnReport(item)}
-          />
-        )}
+          {activeTab === "reports" && (
+            <ReportsList
+              reports={submissions?.reports ?? []}
+              replyInputs={reportReplyInputs}
+              onReplyInputChange={(key, val) =>
+                setReportReplyInputs((prev) => ({ ...prev, [key]: val }))
+              }
+              onSendReply={(item) => void handleReplyOwnReport(item)}
+            />
+          )}
 
-        {activeTab === "moderation" && modProfile.isMod && (
-          <ModerationPanel
-            queue={modQueue}
-            history={modHistory}
-            historyScope={historyScope}
-            myRole={modProfile.role}
-            myEmail={modProfile.email}
-            myDisplayName={modProfile.displayName}
-            onUpdateModeratorDisplayName={handleUpdateModeratorDisplayName}
-            onHistoryScopeChange={(scope) =>
-              void handleHistoryScopeChange(scope)
-            }
-            onViewPlaceOnMap={onViewPlaceOnMap}
-            onRemovePlace={handleRemoveReportedPlace}
-            onDismissPlace={handleDismissReportedPlace}
-            onRemoveComment={handleRemoveReportedComment}
-            onDismissComment={handleDismissReportedComment}
-            onRemovePhoto={handleRemoveReportedPhoto}
-            onDismissPhoto={handleDismissReportedPhoto}
-            onReplyReport={handleReplyReportAsMod}
-            onCloseReport={handleCloseReportAsMod}
-            onReopenReport={handleReopenReportAsMod}
-            onUndoAction={handleUndoAction}
-            onAddModerator={handleAddModerator}
-            onUpdateModeratorRole={handleUpdateModeratorRole}
-            onRemoveModerator={handleRemoveModerator}
-          />
-        )}
-      </ScrollView>
+          {activeTab === "moderation" && modProfile.isMod && (
+            <ModerationPanel
+              queue={modQueue}
+              history={modHistory}
+              historyScope={historyScope}
+              myRole={modProfile.role}
+              myEmail={modProfile.email}
+              myDisplayName={modProfile.displayName}
+              onUpdateModeratorDisplayName={handleUpdateModeratorDisplayName}
+              onHistoryScopeChange={(scope) =>
+                void handleHistoryScopeChange(scope)
+              }
+              onViewPlaceOnMap={onViewPlaceOnMap}
+              onRemovePlace={handleRemoveReportedPlace}
+              onDismissPlace={handleDismissReportedPlace}
+              onRemoveComment={handleRemoveReportedComment}
+              onDismissComment={handleDismissReportedComment}
+              onRemovePhoto={handleRemoveReportedPhoto}
+              onDismissPhoto={handleDismissReportedPhoto}
+              onReplyReport={handleReplyReportAsMod}
+              onCloseReport={handleCloseReportAsMod}
+              onReopenReport={handleReopenReportAsMod}
+              onUndoAction={handleUndoAction}
+              onAddModerator={handleAddModerator}
+              onUpdateModeratorRole={handleUpdateModeratorRole}
+              onRemoveModerator={handleRemoveModerator}
+            />
+          )}
+        </ScrollView>
+      )}
     </View>
   );
 }
