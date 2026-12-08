@@ -66,7 +66,12 @@ export default function PhotoViewer({
   const position = `${index + 1} of ${photos.length}`;
 
   return (
-    <Modal visible animationType="fade" onRequestClose={onClose}>
+    <Modal
+      testID="photo-viewer"
+      visible
+      animationType="fade"
+      onRequestClose={onClose}
+    >
       <View style={styles.screen}>
         {/* Behind the content, so it never takes gestures from the photo:
             taps on the dark area fall through to it and close the viewer. */}

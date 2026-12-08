@@ -101,10 +101,9 @@ test("US-4.1-T-2 Close and the device back button both close the viewer", async 
   expect(screen.queryByText("1 of 3")).not.toBeOnTheScreen();
 
   await rerender(<Viewer key="again" start={0} onClose={onClose} />);
-  // React Native calls onRequestClose for the Android back button and Escape.
-  // The event reaches the viewer's Modal from inside it (the backdrop is a
-  // direct child, so it isn't blocked by the pass-through content layers).
-  await fireEvent(screen.getByTestId("photo-viewer-backdrop"), "requestClose");
+  // React Native calls the Modal's onRequestClose for the Android back
+  // button and Escape.
+  await fireEvent(screen.getByTestId("photo-viewer"), "requestClose");
   expect(onClose).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("1 of 3")).not.toBeOnTheScreen();
 });
